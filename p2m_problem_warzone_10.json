@@ -1,0 +1,12 @@
+{
+ "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_warzone_10",
+ "theorem_title": "Richstein 2001 segmented sieve warzone 10 (blocks 52999250-52999274, 25 blocks)",
+ "formal_statement": "namespace Richstein2001\ntheorem segmented_sieve_block_witnesses_warzone_10\n    (b : Nat) (hb : b < 400000001)\n    (hlo : 52999250 <= b) (hhi : b < 52999275) :\n    forall (n : Nat), Membership.mem ((Finset.Icc (max 4 (b * 1000000))\n      (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1))).filter (fun n => Even n)) n ->\n      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\\\n        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)\n          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\\n          n = p + q := by sorry\nend Richstein2001",
+ "natural_language_statement": "Union of 25 block witnesses b in [52999250,52999275): every even n in the block is p+q with p<=5569 prime and q a sieve-survivor prime.",
+ "preamble": "import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Parity",
+ "source": "Richstein, On the density of Goldbach numbers, Acta Arith. 2001, blockwise segmented sieve witness; formalised on prove2me",
+ "tags": [
+  "number-theory",
+  "formalization"
+ ]
+}
