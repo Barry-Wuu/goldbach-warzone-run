@@ -16,7 +16,7 @@ from p2m_ci_api import g, submit_solution
 PY = sys.executable
 TERM = {'ACCEPTED', 'SKETCH_ACCEPTED', 'CE', 'WA', 'SORRY', 'FAILED', 'ERROR', 'REJECTED'}
 STATE_DIR = os.path.join(WD, 'state')
-PLAN = os.path.join(WD, 'chunk_plan.json')
+PLAN = os.path.join(WD, os.environ.get('P2M_PLAN', 'chunk_plan_grp17.json'))
 KEY = sys.argv[1]
 WORKERS = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 NB = 20
