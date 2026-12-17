@@ -102,42 +102,75 @@ def main():
         st['bytes'] = nb
         import hashlib
         st['md5'] = hashlib.md5(open(sol, 'rb').read()).hexdigest()
+        # 投递前自检：本地重放一遍，省下平台的验证额度
+        vr = subprocess.run([PY, os.path.join(WD, 'verify_sol.py'), sol], cwd=WD,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        vout = vr.stdout.decode('utf-8', 'replace')
+        if vr.returncode != 0:
+            raise RuntimeError('local replay check failed:\n' + vout[-2000:])
+        log('local replay check OK')
         st['emit_secs'] = round(time.time() - t1)
         st.pop('resubmit', None)
         save_st(st)
 
-    if st.get('status') not in TERM:
-        expl = ('Direct certificate for 20 consecutive blocks %d-%d: a minimum '
-                'covering set of Pocklington-certified primes q (complete divisor '
-                'search, R<2^23, f<2^15), packed in a compact 39+19 bit layout and '
-                'replayed by twenty decide +kernel segments; solution follows by '
-                'RSFrame.block_of_cov.' % (B0, B0 + NB - 1))
-        sid, status = submit_solution(tid, sol, expl)
-        if not sid:
-            raise RuntimeError('submit failed: %s' % status)
-        st['sid'] = sid
-        st['status'] = 'PENDING'
-        save_st(st)
-        log('submitted %s' % sid)
-
+    expl = ('Direct certificate for 20 consecutive blocks %d-%d: a minimum '
+            'covering set of Pocklington-certified primes q (complete divisor '
+            'search, R<2^23, f<2^15), packed in a compact 39+19 bit layout and '
+            'replayed by twenty decide +kernel segments; solution follows by '
+            'RSFrame.block_of_cov.' % (B0, B0 + NB - 1))
+    MAX_TRY = 3
+    try_no = st.get('try', 0)
     t0 = time.time()
     while st.get('status') not in TERM:
+        if st.get('sid') is None or st.get('status') in ('ERROR', 'FAILED', 'RETRY'):
+            if try_no >= MAX_TRY:
+                raise RuntimeError('give up after %d tries: %s'
+                                   % (try_no, (st.get('error') or '')[:300]))
+            try_no += 1
+            st['try'] = try_no
+            st.pop('sid', None)
+            sid, status = submit_solution(tid, sol, expl)
+            if not sid:
+                raise RuntimeError('submit failed: %s' % status)
+            st['sid'] = sid
+            st['status'] = 'PENDING'
+            save_st(st)
+            log('submitted %s (try %d)' % (sid, try_no))
+            t0 = time.time()
         v = g('/verify?submission_id=' + st['sid'])
-        s = v.get('status')
-        if s and s != st.get('status'):
-            st['status'] = s
+        s2 = v.get('status')
+        if s2 and s2 != st.get('status'):
+            st['status'] = s2
             save_st(st)
-            log('status %s' % s)
-        if s in TERM:
-            if s != 'ACCEPTED':
-                st['error'] = (v.get('error_message') or '')[:1500]
+            log('status %s' % s2)
+        if s2 in TERM:
+            if s2 == 'ACCEPTED':
+                st['secs'] = round(time.time() - t0)
                 save_st(st)
-                raise RuntimeError('%s: %s' % (s, st['error'][:300]))
-            st['secs'] = round(time.time() - t0)
+                log('ACCEPTED in %ds' % st['secs'])
+                break
+            st['error'] = (v.get('error_message') or '')[:1500]
+            if s2 in ('ERROR', 'FAILED'):
+                # 平台侧瞬时错误（排队超时等）：换个 submission id 重投
+                st['status'] = 'RETRY'
+                save_st(st)
+                log('transient %s -> resubmit: %s' % (s2, st['error'][:200]))
+                time.sleep(10)
+                continue
             save_st(st)
-            log('ACCEPTED in %ds' % st['secs'])
-            break
+            raise RuntimeError('%s: %s' % (s2, st['error'][:300]))
         time.sleep(15)
+
+    summ = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summ:
+        with open(summ, 'a', encoding='utf-8') as f:
+            f.write('### chunk %s' % KEY + NL + NL)
+            f.write('- blocks: %d-%d' % (B0, B0 + NB - 1) + NL)
+            f.write('- solution bytes: %s' % st.get('bytes') + NL)
+            f.write('- md5: %s' % st.get('md5') + NL)
+            f.write('- certs secs: %s' % st.get('certs_secs') + NL)
+            f.write('- tries: %s' % st.get('try', 1) + NL)
+            f.write('- verdict: %s' % st.get('status') + NL)
 
 
 if __name__ == '__main__':
