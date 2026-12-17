@@ -111,10 +111,29 @@ def main():
             print('    %d/%d  removed %d  alive %d  (%.1fs)'
                   % (n_i + 1, len(qa), removed, alive.sum(), time.time() - t1), flush=True)
 
+    # 补洞：numpy argsort 在不同平台可能有并列顺序差异，导致个别偶数丢覆盖。
+    # 对每个 cnt==0 的位置，恢复一个已删除、能覆盖它的 q。
+    holes = np.where(cnt == 0)[0]
+    if holes.size:
+        # 反向索引：偶数下标 -> 覆盖它的 q 下标（升序，优先恢复小的）
+        rev = {}
+        for i, k in enumerate(idx):
+            for h in k.tolist():
+                rev.setdefault(h, []).append(i)
+        for h in holes:
+            cands = [i for i in rev.get(int(h), []) if not alive[i]]
+            if not cands:
+                raise RuntimeError('no restorable q for hole %d (block %d)' % (h, B))
+            i = cands[0]
+            alive[i] = True
+            np.add.at(cnt, idx[i], 1)
+        print('  restored %d q for holes' % holes.size, flush=True)
+
     Q = [qa[i] for i in range(len(qa)) if alive[i]]
     unc2 = int((cnt == 0).sum())
     print('  after prune: |Q|=%d  removed=%d  uncovered=%d  (%.1fs)'
           % (len(Q), removed, unc2, time.time() - t1), flush=True)
+    assert unc2 == 0, 'uncovered evens remain'
 
     recs, fail, M, pos = walk(Q, start, end)
     print('  walk: %d recs  fail=%s' % (len(recs), fail), flush=True)
