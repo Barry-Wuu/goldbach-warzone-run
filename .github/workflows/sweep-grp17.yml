@@ -1,0 +1,79 @@
+name: sweep-grp17
+
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+    inputs:
+      max_chunks:
+        description: 'max chunks per sweep'
+        required: false
+        default: '60'
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.s.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy
+
+      - id: s
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAX_CHUNKS: ${{ inputs.max_chunks }}:-60
+        run: |
+          python p2m_sweep.py --max "${{ inputs.max_chunks }}:-60" > sweep_out.json
+          echo "matrix=${{ fromJSON(needs.sweep.outputs.matrix) }}" >> "GITHUB_OUTPUT"
+
+      - name: Commit refreshed registry
+        run: |
+          git config user.name  'prove2me-bot'
+          git config user.email 'bot@prove2me.local'
+          git add all_grp17_ids.json chunk_plan_grp17.json open_links_grp17.json || true
+          git diff --staged --quiet || (git commit -m 'sweep: refresh grp17 chunk registry' && git push)
+
+  chunk:
+    needs: sweep
+    if: ${{ needs.sweep.outputs.matrix != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy
+
+      - name: Close chunk ${{ matrix.key }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_TID: ${{ matrix.tid }}
+          P2M_B0: ${{ matrix.b0 }}
+        run: |
+          python p2m_chunk_pipeline_fast.py "${{ matrix.key }}"
+
+      - name: Upload state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-${{ matrix.key }}
+          path: state/
+          if-no-files-found: ignore
