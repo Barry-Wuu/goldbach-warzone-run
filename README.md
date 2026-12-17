@@ -207,3 +207,13 @@ python -c "..."   # GET /theorems/<id>
 
 本地同源副本在 `D:/B++/WorkBuddy/ci_repo/`，与仓库 `main` 分支内容一致
 （本地是工作副本，改动需 `push_files.py` 同步到远端）。
+
+---
+
+## grp17 战区提速改造（快分解 + 并行 + 回放校验）
+
+见 [OPTIMIZATIONS_grp17.md](OPTIMIZATIONS_grp17.md)：
+- `p2m_fastfactor.py`：纯 Python 素性/因子分解，替代 sympy，证书阶段 4.3x 提速
+- `p2m_chunk_pipeline_fast.py`：20 块并行 + 快分解
+- `verify_sol.py`：独立回放校验器（掩码覆盖/证书阶条件/finOK）
+- `chunk_plan_grp17.json`：本战区计划表（别用 chunk_plan.json，会与 grp20 撞名）
