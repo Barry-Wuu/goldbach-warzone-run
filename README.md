@@ -61,7 +61,7 @@ D:/B++/Py313/python.exe D:/B++/WorkBuddy/ci_repo/warzone.py <B0> --label s52
 |---|---|---|
 | s41 | 52900000–52900499 | ✅ Proved |
 | s48 | 52903500–52903999 | ✅ Proved |
-| s51 | 52905000–52905499 | 25 子节点 + sketch 已挂，证书跑批中 |
+| s51 | 52905000–52905499 | ✅ Proved |
 
 ---
 
