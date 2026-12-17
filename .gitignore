@@ -1,0 +1,5 @@
+p2m_block_*.json
+p2m_sol_chunk_*.lean
+state/
+__pycache__/
+*.pyc
