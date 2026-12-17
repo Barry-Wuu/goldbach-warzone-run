@@ -192,6 +192,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--max', type=int, default=60)
     ap.add_argument('--no-sketch', action='store_true')
+    ap.add_argument('--sketch-only', action='store_true')
     a = ap.parse_args()
 
     ids = {}
@@ -212,6 +213,9 @@ def main():
             sketch_missing(links, ids)
         except Exception as e:
             log('sketch pass failed:', repr(e)[:160])
+
+    if a.sketch_only:
+        return
 
     plan = {}
     try:
