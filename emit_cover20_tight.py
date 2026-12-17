@@ -53,11 +53,11 @@ old_seg = '''      (stepOK start pos M (Nat.land G 16383) (Nat.sub (Nat.add pos 
           (Nat.lor (Nat.shiftRight M (Nat.land G 16383)) SPM3)
           (Nat.shiftRight (Nat.shiftRight G 40) (Nat.mul 28 (Nat.land (Nat.shiftRight G 15) 3)) :: l) f)'''
 new_seg = '''      (stepOK start pos M (Nat.land G 8191) (Nat.sub (Nat.add pos (Nat.land G 8191)) 3)
-          (Nat.add 2 (Nat.land (Nat.shiftRight G 13) 1)) (Nat.land (Nat.shiftRight G 16) 4194303)
-          (pairs (Nat.land (Nat.shiftRight G 14) 3) (Nat.shiftRight G 38)) &&
+          (Nat.add 2 (Nat.land (Nat.shiftRight G 13) 1)) (Nat.land (Nat.shiftRight G 16) 8388607)
+          (pairs (Nat.land (Nat.shiftRight G 14) 3) (Nat.shiftRight G 39)) &&
         seg start pe Me (Nat.add pos (Nat.land G 8191))
           (Nat.lor (Nat.shiftRight M (Nat.land G 8191)) SPM3)
-          (Nat.shiftRight (Nat.shiftRight G 38) (Nat.mul 19 (Nat.land (Nat.shiftRight G 14) 3)) :: l) f)'''
+          (Nat.shiftRight (Nat.shiftRight G 39) (Nat.mul 19 (Nat.land (Nat.shiftRight G 14) 3)) :: l) f)'''
 assert old_seg in framework
 framework = framework.replace(old_seg, new_seg, 1)
 framework = framework.replace(
