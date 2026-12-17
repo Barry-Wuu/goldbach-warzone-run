@@ -104,6 +104,13 @@ def main():
         raise RuntimeError('chunk node not found for k%04d (B0=%d)' % (CH, B0))
     st['tid'] = tid
     log('node %s' % tid)
+    t = g('/theorems/' + tid)
+    if t.get('status') == 'Proved':
+        st['status'] = 'ACCEPTED'
+        st['skipped'] = 'already Proved'
+        save_st(st)
+        log('already Proved, skip')
+        return
 
     # ---- stage 4: prove ----
     if st.get('status') not in TERM:
