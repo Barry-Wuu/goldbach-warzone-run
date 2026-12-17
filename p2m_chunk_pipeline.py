@@ -71,6 +71,16 @@ def main():
     st = load_st()
     log('start B0=%d range=[%d,%d)' % (B0, B0, B0 + NB))
 
+    # ---- stage 0: skip if node already Proved ----
+    tid0 = find_tid()
+    if tid0 and g('/theorems/' + tid0).get('status') == 'Proved':
+        st['status'] = 'ACCEPTED'
+        st['tid'] = tid0
+        st['skipped'] = 'already Proved'
+        save_st(st)
+        log('node already Proved, skip all stages')
+        return
+
     # ---- stage 1: certs (20 blocks) ----
     if not st.get('certs_done'):
         t0 = time.time()
