@@ -30,10 +30,10 @@ jobs:
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MAX_CHUNKS: ${ inputs.max_chunks }}
+          MAX_CHUNKS: ${{ inputs.max_chunks }}
         run: |
           python p2m_sweep.py --sketch-only
-          MAX_CHUNKS: ${ inputs.max_chunks }}
+          python p2m_dispatch.py --cap 16 --max "${MAX_CHUNKS:-12}" > sweep_out.json
           echo "matrix=$(python -c \"import json;print(json.dumps(json.load(open(\'sweep_out.json\')['matrix']))\")" >> "$GITHUB_OUTPUT"
 
       - name: Commit refreshed registry
