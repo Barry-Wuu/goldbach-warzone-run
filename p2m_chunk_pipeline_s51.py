@@ -45,7 +45,9 @@ def save_st(st):
 
 
 def run(script, arg):
-    r = subprocess.run([PY, os.path.join(WD, script), str(arg)], cwd=WD,
+    env = dict(os.environ)
+    env['P2M_EXT_FOK'] = '1350048048'
+    r = subprocess.run([PY, os.path.join(WD, script), str(arg)], cwd=WD, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     out = r.stdout.decode('utf-8', 'replace')
     if r.returncode != 0:
@@ -95,7 +97,7 @@ def main():
     # ---- stage 2: emit ----
     sol = os.path.join(WD, 'p2m_sol_chunk_%d.lean' % B0)
     if not os.path.exists(sol) or st.get('resubmit'):
-        out = run('emit_cover20_tight.py', B0)
+        out = run('emit_cover20_tight_ext2.py', B0)
         log(out.strip().splitlines()[-1])
         nb = os.path.getsize(sol)
         if nb > 1048576:
