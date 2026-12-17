@@ -77,7 +77,7 @@ def main():
     B0 = info['b0']
     st = load_st()
     st['tid'] = tid
-    log('start B0=%d range=[%d,%d)' % (B0, B0 + NB))
+    log('start B0=%d range=[%d,%d)' % (B0, B0, B0 + NB))
 
     t = g('/theorems/' + tid)
     if t.get('status') == 'Proved':
