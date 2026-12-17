@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""grp17 战区清扫器：在 CI 侧找出仍待办的 chunk，输出动态矩阵给后续 job。
+
+流程：
+  1. 从 publish-jobs / compact 视图补齐已发布 chunk 的 theorem_id
+  2. 查询平台状态，挑出仍 Open 的 chunk（排除正在其它 run 里跑的）
+  3. 顺带给「25 个 chunk 全部已发布、且 sketch 未被接受」的 link 补交 sketch
+  4. 输出 plan_run.json = {matrix: [{key, tid, b0}], plan: {...}}
+
+用法: python p2m_sweep.py [--max N]
+"""
+import argparse, json, os, re, sys, time, urllib.request, urllib.error
+
+WD = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, WD)
+from p2m_ci_api import g, post, token
+
+REPO = 'Barry-Wuu/goldbach-warzone-run'
+IDS = os.path.join(WD, 'all_grp17_ids.json')
+PLAN = os.path.join(WD, 'chunk_plan_grp17.json')
+LINKS = os.path.join(WD, 'open_links_grp17.json')
+OUT = os.path.join(WD, 'plan_run.json')
+GRPBASE = 52640000
+CHUNK = 20
+
+
+def log(*a):
+    print('[sweep %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def key_of(name):
+    m = re.search(r'_k(\d+[a-z]?)$', name)
+    return m.group(1) if m else None
+
+
+def collect_ids(ids):
+    for off in (0, 100, 200, 300):
+        try:
+            r = g('/publish-jobs?limit=100&offset=%d' % off)
+        except Exception:
+            break
+        jl = r.get('publish_jobs', []) or []
+        for j in jl:
+            nm = j.get('theorem_name') or ''
+            if 'part_3_grp17_k' in nm and j.get('theorem_id'):
+                k = key_of(nm)
+                if k:
+                    ids[k] = j['theorem_id']
+        if len(jl) < 100:
+            break
+    for q in ['part_3_grp17_k1', 'part_3_grp17_k13', 'part_3_grp17_k15',
+              'part_3_grp17_k17', 'part_3_grp17_k19']:
+        for off in (0, 100):
+            try:
+                r = g('/theorems?limit=100&offset=%d&view=compact&q=%s' % (off, q))
+            except Exception:
+                break
+            ts = r.get('theorems', []) or []
+            for t in ts:
+                nm = t.get('theorem_name') or ''
+                if 'part_3_grp17_k' in nm:
+                    k = key_of(nm)
+                    if k:
+                        ids[k] = t.get('theorem_id') or t.get('id')
+            if len(ts) < 100:
+                break
+    return ids
+
+
+def busy_chunks():
+    """正在其它 run 里跑的 chunk（避免重复投递）。"""
+    busy = set()
+    h = {'User-Agent': 'x', 'Accept': 'application/vnd.github+json'}
+    tok = os.environ.get('GITHUB_TOKEN', '')
+    if tok:
+        h['Authorization'] = 'Bearer ' + tok
+    try:
+        req = urllib.request.Request(
+            'https://api.github.com/repos/%s/actions/workflows/chunks-grp17.yml/runs?per_page=6' % REPO,
+            headers=h)
+        runs = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        for r in runs.get('workflow_runs', []):
+            if r.get('status') not in ('queued', 'in_progress'):
+                continue
+            try:
+                req2 = urllib.request.Request(
+                    'https://api.github.com/repos/%s/actions/runs/%s/jobs?per_page=100' % (REPO, r['id']),
+                    headers=h)
+                jl = json.loads(urllib.request.urlopen(req2, timeout=60).read()).get('jobs', [])
+                for j in jl:
+                    if j.get('status') in ('queued', 'in_progress'):
+                        m = re.search(r'grp17_k(\d+[a-z]?)', j.get('name', ''))
+                        if m:
+                            busy.add(m.group(1))
+            except Exception:
+                pass
+    except Exception as e:
+        log('busy check failed:', repr(e)[:120])
+    return busy
+
+
+def sketch_missing(links, ids):
+    """给凑齐 25 个 chunk 且 sketch 未被接受的 link 交 sketch。"""
+    done = {}
+    for label, tid in sorted(links.items()):
+        s = int(label[1:])
+        first = 1 + (s - 1) * 25
+        keys, ok = [], True
+        for i in range(25):
+            k = first + i
+            cand = [str(k), str(k) + 'b']
+            hit = next((c for c in cand if c in ids), None)
+            if hit is None:
+                ok = False
+                break
+            keys.append(hit)
+        if not ok:
+            continue
+        try:
+            subs = g('/theorems/%s/submissions?limit=20' % tid).get('submissions', []) or []
+        except Exception:
+            continue
+        if any(x.get('status') in ('SKETCH_ACCEPTED', 'ACCEPTED')
+               and ('grp17 link %s ' % label) in (x.get('explanation') or '') for x in subs):
+            done[label] = 'accepted'
+            continue
+        alt = ','.join('%d:Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_%s'
+                       % (i, k) for i, k in enumerate(keys) if k != str(first + i))
+        b0 = GRPBASE + (s - 1) * 500
+        sketch = os.path.join(WD, 'p2m_sketch_%s.lean' % label)
+        L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
+        for k in keys:
+            L.append('import Theorems.Thm_Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_' + k)
+        L += ['', 'set_option maxRecDepth 200000',
+              'theorem solution (b : Nat) (hb : b < 400000001)',
+              '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + 25 * CHUNK),
+              '    forall (n : Nat), Membership.mem ((Finset.Icc (max 4 (b * 1000000))',
+              '      (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1))).filter (fun n => Even n)) n ->',
+              '      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\\',
+              '        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)',
+              '          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\',
+              '          n = p + q := by']
+        ind = '  '
+        for i in range(25):
+            bound = b0 + (i + 1) * CHUNK
+            call = ('exact Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_'
+                    + keys[i] + ' b hb (by omega) ')
+            if i < 24:
+                L.append(ind + 'by_cases hk%d : b < %d' % (i, bound))
+                L.append(ind + '· ' + call + 'hk%d' % i)
+                L.append(ind + '·')
+                ind += '  '
+            else:
+                L.append(ind + call + '(by omega)')
+        open(sketch, 'w', encoding='utf-8').write(chr(10).join(L) + chr(10))
+        try:
+            r = submit_sketch(tid, sketch, b0, label)
+            log('sketch %s -> %s' % (label, r))
+        except Exception as e:
+            log('sketch %s failed: %s' % (label, repr(e)[:120]))
+        done[label] = 'submitted'
+    return done
+
+
+def submit_sketch(tid, path, b0, label):
+    import uuid
+    bnd = '----wb' + uuid.uuid4().hex
+    expl = ('Reduction sketch for grp17 link %s (blocks %d-%d): import the 25 chunk theorems '
+            'and dispatch b to the unique chunk covering it by nested by_cases; each chunk '
+            'is a 20-block direct certificate closed by RSFrame.block_of_cov.'
+            % (label, b0, b0 + 25 * CHUNK))
+    body = []
+    for k, v in (('theorem_id', tid), ('proof_type', 'prove'), ('explanation', expl)):
+        body.append(('--%s' % bnd + chr(13) + chr(10) +
+                     'Content-Disposition: form-data; name="' + k + '"' + chr(13) + chr(10) + chr(13) + chr(10) +
+                     v + chr(13) + chr(10)).encode())
+    body.append(('--%s' % bnd + chr(13) + chr(10) +
+                 'Content-Disposition: form-data; name="file"; filename="solution.lean"' +
+                 chr(13) + chr(10) + 'Content-Type: text/plain' + chr(13) + chr(10) + chr(13) + chr(10)).encode())
+    body.append(open(path, 'rb').read())
+    body.append((chr(13) + chr(10) + '--%s--' % bnd + chr(13) + chr(10)).encode())
+    req = urllib.request.Request(
+        'https://prove2.me/api/v1/verify', data=b''.join(body), method='POST',
+        headers={'User-Agent': 'x', 'Authorization': 'Bearer ' + token(),
+                 'Content-Type': 'multipart/form-data; boundary=' + bnd})
+    r = json.loads(urllib.request.urlopen(req, timeout=180).read())
+    return r.get('status') or r.get('submission_id')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--max', type=int, default=60)
+    ap.add_argument('--no-sketch', action='store_true')
+    a = ap.parse_args()
+
+    ids = {}
+    try:
+        ids.update(json.load(open(IDS)))
+    except Exception:
+        pass
+    ids = collect_ids(ids)
+    json.dump(ids, open(IDS, 'w'), indent=1)
+    log('ids: %d' % len(ids))
+
+    try:
+        links = json.load(open(LINKS))
+    except Exception:
+        links = {}
+    if links and not a.no_sketch:
+        try:
+            sketch_missing(links, ids)
+        except Exception as e:
+            log('sketch pass failed:', repr(e)[:160])
+
+    plan = {}
+    try:
+        plan = json.load(open(PLAN))
+    except Exception:
+        pass
+    busy = busy_chunks()
+    log('busy chunks: %d' % len(busy))
+
+    from concurrent.futures import ThreadPoolExecutor
+    todo = []
+    cand = []
+    for k, tid in ids.items():
+        pk = 'grp17_k%s' % k
+        if k in busy:
+            continue
+        cand.append((pk, k, tid))
+    def q(item):
+        pk, k, tid = item
+        try:
+            return pk, k, tid, g('/theorems/' + tid).get('status')
+        except Exception:
+            return pk, k, tid, None
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for pk, k, tid, st in ex.map(q, cand):
+            if st == 'Open':
+                n = int(k.rstrip('b'))
+                todo.append({'key': pk, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
+            elif st is None:
+                n = int(k.rstrip('b'))
+                todo.append({'key': pk, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
+    todo.sort(key=lambda x: x['key'])
+    todo = todo[:a.max]
+    log('todo: %d' % len(todo))
+    json.dump({'matrix': todo, 'plan': {t['key']: {'tid': t['tid'], 'b0': t['b0']} for t in todo}},
+              open(OUT, 'w'), indent=1)
+    print(json.dumps(todo))
+
+
+if __name__ == '__main__':
+    main()
