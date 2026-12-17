@@ -9,7 +9,7 @@
 """
 import json, os, sys
 
-WD = os.path.dirname(os.path.abspath(__file__))
+WD = os.path.dirname(os.path.abspath(__file__)) + '/'
 B0 = int(sys.argv[1]) if len(sys.argv) > 1 else 52905000
 NB = 20
 
