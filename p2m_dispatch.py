@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""grp17 战区调度器：按「平台在飞数量」限流取任务，生成动态矩阵。
+
+要点：
+  * chunk 状态不逐个查平台：用 36 个 link 的 decompositions 一次拿到 900 个子节点状态（36 次请求）
+  * 在飞/失败次数从平台最近提交列表里统计（一次请求）
+  * todo = Open 且无在飞提交 且历史失败次数 < 3；数量受 --cap 限制（cap - 在飞数）
+输出 plan_run.json = {matrix: [{key, tid, b0}], plan: {...}}
+"""
+import argparse, json, os, re, sys, time
+
+WD = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, WD)
+from p2m_ci_api import g
+
+IDS = os.path.join(WD, 'all_grp17_ids.json')
+PLAN = os.path.join(WD, 'chunk_plan_grp17.json')
+LINKS = os.path.join(WD, 'open_links_grp17.json')
+OUT = os.path.join(WD, 'plan_run.json')
+GRPBASE = 52640000
+CHUNK = 20
+MAX_TRY = 3
+
+
+def log(*a):
+    print('[sweep %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def chunk_statuses(links, ids):
+    """用 link 的 decomposition 拿 chunk 状态（少请求）。"""
+    st = {}
+    for label, tid in sorted(links.items()):
+        try:
+            r = g('/theorems/%s/decompositions' % tid)
+            kids = (r.get('decompositions') or [{}])[0].get('children', [])
+        except Exception:
+            continue
+        for x in kids:
+            nm = x.get('theorem_name') or ''
+            m = re.search(r'_k(\d+[a-z]?)$', nm)
+            if m and x.get('theorem_id'):
+                st[m.group(1)] = x.get('status')
+    return st
+
+
+def submission_stats():
+    """平台最近提交：每个 theorem 的最新状态与失败次数。"""
+    latest, fails = {}, {}
+    try:
+        r = g('/submissions?limit=300')
+    except Exception:
+        return latest, fails
+    for s in r.get('submissions', []):
+        tid = s.get('theorem_id')
+        if not tid:
+            continue
+        stt = s.get('status')
+        if stt not in ('ACCEPTED', 'SKETCH_ACCEPTED') and stt not in ('CE', 'SORRY', 'REJECTED'):
+            fails[tid] = fails.get(tid, 0) + 0
+        if stt in ('CE', 'SORRY', 'REJECTED', 'ERROR', 'FAILED'):
+            fails[tid] = fails.get(tid, 0) + 1
+        latest.setdefault(tid, stt)
+        # 同 tid 多次提交时，后来的覆盖先前的
+        if stt != latest.get(tid):
+            latest[tid] = stt
+    return latest, fails
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--cap', type=int, default=10, help='平台在飞上限（本次最多再投多少）')
+    ap.add_argument('--max', type=int, default=20)
+    a = ap.parse_args()
+
+    ids = json.load(open(IDS)) if os.path.exists(IDS) else {}
+    links = json.load(open(LINKS)) if os.path.exists(LINKS) else {}
+    log('ids=%d links=%d' % (len(ids), len(links)))
+
+    st_map = chunk_statuses(links, ids)
+    log('link decomposition 覆盖到 %d 个 chunk' % len(st_map))
+    latest, fails = submission_stats()
+    mine = set(ids.values())
+    inflight = set(t for t, s in latest.items() if s == 'PENDING' and t in mine)
+    log('我的 chunk 在飞 %d 个（平台全局 PENDING %d）'
+        % (len(inflight), sum(1 for s in latest.values() if s == 'PENDING')))
+
+    # 没被 decomposition 覆盖到的 chunk，单独查一次状态（通常很少）
+    missing = [k for k in ids if k not in st_map]
+    if missing:
+        from concurrent.futures import ThreadPoolExecutor
+        def q(k):
+            try:
+                return k, g('/theorems/' + ids[k]).get('status')
+            except Exception:
+                return k, None
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for k, s in ex.map(q, missing[:400]):
+                st_map[k] = s
+        log('补查 %d 个 chunk 状态' % len(missing[:400]))
+
+    todo = []
+    for k, tid in ids.items():
+        st = st_map.get(k)
+        if st != 'Open':
+            continue
+        if tid in inflight:
+            continue
+        if fails.get(tid, 0) >= MAX_TRY:
+            log('%s 已失败 %d 次，放弃' % (k, fails[tid]))
+            continue
+        n = int(k.rstrip('b'))
+        todo.append({'key': 'grp17_k%s' % k, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
+    todo.sort(key=lambda x: x['key'])
+    room = max(0, a.cap - len(inflight))
+    todo = todo[:min(a.max, room)]
+    log('todo=%d（在飞 %d，本轮额度 %d）' % (len(todo), len(inflight), room))
+    json.dump({'matrix': todo, 'plan': {t['key']: {'tid': t['tid'], 'b0': t['b0']} for t in todo}},
+              open(OUT, 'w'), indent=1)
+    print(json.dumps(todo))
+
+
+if __name__ == '__main__':
+    main()
