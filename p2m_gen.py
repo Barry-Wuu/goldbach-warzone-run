@@ -15,8 +15,8 @@ import sys, json, math, time, os
 from math import gcd
 from sympy import isprime, factorint
 
-RMAX = 8388607          # 23-bit
-FMAX = 1000014128       # fOK 上限
+RMAX = 16777215         # 24-bit (模板 certOK 上限)
+FMAX = 1000000000000000  # 旧管线遗留；证书约束见下方证书段 FR_LIMIT 等常量
 PSMALL_MAX = 5569
 EV_BITS = 32768
 
@@ -72,40 +72,64 @@ EV = build_EV()
 EVEN_MASK = sum(1 << i for i in range(0, 5567, 2))   # M 有效范围内的偶数位
 
 # ---------------- 证书 ----------------
+# Lean 模板 certOK/fOK 语义（全部必须满足）：
+#   1 <= R < 2^24；F = (q-1)/R；fr = F/prodP(ps) 及每个 f 均 <= FR_LIMIT=1000014128
+#   （fOK 实际判定）；ps 每个 f < 2^23、e < 32、len(ps) <= 7；
+#   q < (F+1)^2 即 F > R+1；Pocklington: a^(q-1)=1 且各因子 gcd=1。
+F_LIMIT = 1000014128          # fOK 上限（fr 与 ps 里的 f 都受它约束）
+R_LIMIT = RMAX                # certOK: R < 2^24
+PS_F_LIMIT = 8388607          # 打包侧单 f 上限（23 bit）
+NPS_LIMIT = 7                 # ps 最大对数
+E_LIMIT = 31                  # ps 指数上限
+WITNESSES = (2, 3, 5, 7, 11, 13)
+
+
 def build_ps_fac(fac, FMAX2=8388607):
     """fac: [(p,e)] 降序，∏ p^e = F。返回 (fr, prodP) 或 None。
 
     Lean 侧 certOK 要求：
       F = prodP(ps) * fr，fr 素数（fOK 上限 1e9）；
-      ps 里每个 f <= 8388607（23 bit 打包）；len(ps) <= 3。
+      ps 里每个 f <= 8388607（23 bit 打包）；len(ps) <= 7。
     """
     cands = []
     for i, (p, e) in enumerate(fac):
         if e != 1:
             continue
         rest = fac[:i] + fac[i + 1:]
-        if len(rest) > 3:
+        if len(rest) > NPS_LIMIT:
             continue
         if any(rp > FMAX2 for rp, _ in rest):
             continue
         cands.append((p, rest))
     if cands:
-        cands.sort(key=lambda x: -x[0])
+        # 优先 rest 最少（打包 k 位最省），同数取 fr 最大
+        cands.sort(key=lambda x: (len(x[1]), -x[0]))
         return cands[0]
     # 全部 e >= 2：取 fac[0]，fr = p0，prodP = [(p0, e0-1)] + fac[1:]
     p0, e0 = fac[0]
     rest = [(p0, e0 - 1)] + fac[1:]
-    if len(rest) <= 3 and all(rp <= FMAX2 for rp, _ in rest) and e0 >= 1:
+    if len(rest) <= NPS_LIMIT and all(rp <= FMAX2 for rp, _ in rest) and e0 >= 1:
         return (p0, rest)
     return None
 
 
 def make_cert(q, verify=True):
-    """为素数 q 生成 (R, ps, fr)。成功返回 dict，失败返回 None。"""
+    """为素数 q 生成 (R, ps, fr)。成功返回 dict，失败返回 None。
+
+    约束（Lean certOK/fOK/打包共同决定）：
+      1 <= R <= R_LIMIT=2^24-1；F = n/R 整除；F > R+1（即 q<(F+1)^2）；
+      fr = F/prodP <= F_LIMIT=1000014128 且 fr 素（由构造保证）；
+      ps 每个 f <= 8388607（23bit）、e <= 31、len(ps) <= 7。
+    F 无独立上界（fr<=1e9 由 fr 是 F 的真因子保证，F 可到 1e9*P）。
+    DFS 枚举 F 的因子组合，升序取第一个全约束通过的。
+    """
     n = q - 1
     if n <= 0:
         return None
-    lo_F = n // RMAX + 1
+    lo_F = n // R_LIMIT + 1
+    # F > R+1 = n/F+1 ⇒ F^2 - F - n > 0 ⇒ F > (1+sqrt(1+4n))/2
+    fmin = (1 + math.isqrt(1 + 4 * n)) // 2 + 1
+    lo_F = max(lo_F, fmin)
     try:
         f = factorint(n)
     except Exception:
@@ -114,69 +138,77 @@ def make_cert(q, verify=True):
         return None
     items = sorted(f.items(), key=lambda kv: -kv[0])   # 素因子降序
 
-    best = None
+    cands = []           # 全部 F > lo_F 的因子组合（F <= n 自然封顶）
     def dfs(idx, cur, used, chosen):
-        nonlocal best
-        if best is not None:
-            return
-        if cur >= lo_F:
-            best = (cur, list(chosen))
-            return
-        if idx >= len(items) or used >= 4:
+        if cur > lo_F:
+            cands.append((cur, list(chosen)))
+        if idx >= len(items) or used >= NPS_LIMIT:
             return
         p, e = items[idx]
         for fe in range(e, -1, -1):
             v = cur * (p ** fe)
-            if v > FMAX:
+            if v > n // 1:  # 不可能超；防溢出
                 continue
             nu = used + (1 if fe else 0)
-            if nu > 4:
+            if nu > NPS_LIMIT:
                 continue
             chosen.append((p, fe))
             dfs(idx + 1, v, nu, chosen)
             chosen.pop()
-            if best is not None:
-                return
     dfs(0, 1, 0, [])
-    if best is None:
-        return None
-    F, fac = best
-    if F > FMAX or F < lo_F:
-        return None
-    R = n // F
-    if R < 1 or R > RMAX or n % F:
-        return None
-    if F <= R + 1:                 # 需要 q < (F+1)^2
-        return None
-    fac = [(p, e) for (p, e) in fac if e > 0]
-    if not fac:
-        return None
-    built = build_ps_fac(fac)
-    if built is None:
-        return None
-    fr, prodP = built
-    P = 1
-    for (fp, ep) in prodP:
-        P *= fp ** ep
-    if F % P or F // P != fr:
-        return None
-    if fr > FMAX:
-        return None
-    for (fp, ep) in prodP:
-        if fp > FMAX or fp > 8388607 or ep > 31:
-            return None
-    if verify:
-        # Pocklington 全检查：a^(q-1)=1 且对每个素因子 r 有 gcd(a^((q-1)/r)-1,q)=1
-        a = 2
-        y = pow(a, R, q)
-        if pow(y, F, q) != 1:
-            return None
-        if gcd(pow(y, F // fr, q) + q - 1, q) != 1:
-            return None
+    # 对每个 F 算 build_ps_fac 后的 rest 长度，全局取 (nps 最小, F 最小)。
+    # 单 F 的 build_ps_fac 无法降对数（fr 换位不改变 distinct-prime 数），
+    # 必须跨 F 选择。e.g. F=2*3^2*7*59*1097 有 5 个素因子，怎么拆都 4 对；
+    # 换 F=2*3*2162263 就只有 2 对。
+    scored = []
+    for F, fac in cands:
+        built = build_ps_fac([(p, e) for (p, e) in fac if e > 0])
+        if built is None:
+            continue
+        scored.append((len(built[1]), F, fac))
+    scored.sort(key=lambda t: (t[0], t[1]))
+    for nps, F, fac in scored:
+        R = n // F
+        if R < 1 or R > R_LIMIT or n % F:
+            continue
+        built = build_ps_fac([(p, e) for (p, e) in fac if e > 0])
+        if built is None:
+            continue
+        fr, prodP = built
+        P = 1
         for (fp, ep) in prodP:
-            if gcd(pow(y, F // fp, q) + q - 1, q) != 1:
-                return None
-    return dict(R=R, ps=prodP, fr=fr, F=F, a=2)
+            P *= fp ** ep
+        if F % P or F // P != fr:
+            continue
+        if fr > F_LIMIT:
+            continue
+        bad = False
+        for (fp, ep) in prodP:
+            if fp > PS_F_LIMIT or ep > E_LIMIT:
+                bad = True
+                break
+        if bad:
+            continue
+        if verify:
+            y = None
+            for a in WITNESSES:
+                ya = pow(a, R, q)
+                if pow(ya, F, q) != 1:
+                    continue
+                if gcd(pow(ya, F // fr, q) + q - 1, q) != 1:
+                    continue
+                okpc = True
+                for (fp, ep) in prodP:
+                    if gcd(pow(ya, F // fp, q) + q - 1, q) != 1:
+                        okpc = False
+                        break
+                if okpc:
+                    y = a
+                    break
+            if y is None:
+                continue
+        return dict(R=R, ps=prodP, fr=fr, F=F, a=y if verify else 2)
+    return None
 
 # ---------------- walk ----------------
 class Walker:
