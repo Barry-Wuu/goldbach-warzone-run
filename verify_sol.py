@@ -9,7 +9,8 @@ certOK 全部条件（fOK / Pocklington 阶条件 / q<(F+1)^2）。
 """
 import re, sys
 sys.path.insert(0, '/workspace/warzone')
-from p2m_gen import SPM3, EV, isprime
+from p2m_gen import SPM3, EV
+from p2m_fastfactor import isprime
 
 F_LIMIT = 1350048048      # ext2 框架的 fOK 上限
 DMASK, FMASK, EMASK, RMASK = 8191, 32767, 15, 8388607
