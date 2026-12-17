@@ -11,7 +11,7 @@ DMASK = 8191
 FMASK = 32767
 EMASK = 15
 RMASK = 8388607
-CHUNK_BITS = 2000
+CHUNK_BITS = 4000
 
 
 def pack_records(recs, certs, target=CHUNK_BITS):
