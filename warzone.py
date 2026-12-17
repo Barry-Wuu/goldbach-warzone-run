@@ -166,8 +166,7 @@ def scan_max_k(tok, limit=800):
 def collect_nodes(tok, k_start, tries=40):
     """收集 k_start..k_start+24 的 25 个子节点 ID。
 
-    用 search 逐个查（稳定，1-3s/次），并发 6 路加速。
-    search 有索引延迟，缺失的会重试。
+    优先用 /publish-jobs（带 theorem_id 字段，确定性）；不够的再逐个 search 补。
     key 必须是短名（不带 namespace 点）——pipeline 按短名查。
     """
     import re
@@ -176,6 +175,22 @@ def collect_nodes(tok, k_start, tries=40):
     def short_of(k):
         return 'segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp23_k%04d' % k
 
+    short = {}
+    want = {short_of(k_start + i) for i in range(NCHUNK)}
+
+    # 1) publish-jobs（我提交的，确定性高）
+    for off in (0, 100, 200):
+        r = p2m('/publish-jobs?limit=100&offset=%d' % off, tok)
+        jl = r.get('publish_jobs', []) or []
+        for j in jl:
+            nm = j.get('theorem_name') or ''
+            m = re.match(r'Richstein2001\.(segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp23_k\d+)$', nm)
+            if m and m.group(1) in want and j.get('theorem_id'):
+                short[m.group(1)] = j['theorem_id']
+        if len(jl) < 100:
+            break
+
+    # 2) 缺的逐个 search（并发 6 路）
     def probe(k):
         try:
             r = p2m('/search?q=grp23_k%d' % k, tok)
@@ -186,7 +201,6 @@ def collect_nodes(tok, k_start, tries=40):
             pass
         return k, None
 
-    short = {}
     for attempt in range(tries):
         missing = [k_start + i for i in range(NCHUNK) if not short.get(short_of(k_start + i))]
         if not missing:
