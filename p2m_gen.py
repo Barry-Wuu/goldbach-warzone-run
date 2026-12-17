@@ -13,7 +13,10 @@
 """
 import sys, json, math, time, os
 from math import gcd
-from sympy import isprime, factorint
+try:  # sympy 慢；缺失时回退到纯 Python 快分解（分解唯一，结果逐字节一致）
+    from sympy import isprime, factorint
+except ImportError:
+    from p2m_fastfactor import isprime, factorint
 
 RMAX = 16777215         # 24-bit (模板 certOK 上限)
 FMAX = 1000000000000000  # 旧管线遗留；证书约束见下方证书段 FR_LIMIT 等常量
