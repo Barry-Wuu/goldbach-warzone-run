@@ -54,12 +54,13 @@ def run(script, arg):
 
 def block_job(B):
     wp = os.path.join(WD, 'p2m_block_%d_walk23.json' % B)
+    msg = 'B%d cached' % B
     if not os.path.exists(wp):
         out = run('p2m_block_cover_fast.py', B)
         key = [l for l in out.splitlines() if 'after prune' in l]
-        return 'B%d %s' % (B, key[-1].strip() if key else 'done')
-    run('p2m_pack_tight23.py', B)
-    return 'B%d cached' % B
+        msg = 'B%d %s' % (B, key[-1].strip() if key else 'done')
+    run('p2m_pack_tight23.py', B)   # 无论是否缓存，都必须打包
+    return msg
 
 
 def main():
