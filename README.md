@@ -13,10 +13,10 @@ Prove2Me「战区」攻坚仓库 —— Richstein 分段筛 Goldbach 验证的�
 https://github.com/Barry-Wuu/goldbach-warzone-run
 ```
 
-- 可见性：private（用 `Barry-Wuu` 账号访问）
+- **可见性：public** —— 任何会话可直接 clone / raw 读取，无需凭证
 - 主分支：`main`
 - 远端推送走 contents API（`github.com:443` 不通，`api.github.com` 通）
-  脚本：`push_files.py`
+  脚本：`push_files.py`（需 `D:/B++/.env` 的 `GITHUB_API_CLASSIC_Barry-Wuu`）
 
 ## 一条命令开一个新战区
 
@@ -176,7 +176,15 @@ python -c "..."   # GET /theorems/<id>
 
 ## 新会话接手时
 
-1. 读本 README + `.workbuddy/memory/` 里的当日日志（若在 WorkBuddy 工作区）
-2. `python warzone.py --help` 看参数
-3. 开新战区：先确认父节点已建（`search?q=<B0>`），再跑一键脚本
-4. 出洞/超限时：读上面的坑位 6、7，改 `p2m_tpl_ext2.lean` / `CHUNK_BITS` 后重新 dispatch
+1. 读本 README（仓库是 public，raw URL 直接可读，无需 clone）
+   - `https://raw.githubusercontent.com/Barry-Wuu/goldbach-warzone-run/main/README.md`
+   - 单个脚本同理：`.../main/warzone.py`
+2. 若在 WorkBuddy 工作区，另读 `.workbuddy/memory/` 里的当日日志（踩坑时间线）
+3. `python warzone.py --help` 看参数
+4. 开新战区：先确认父节点已建（`search?q=<B0>`），再跑一键脚本
+5. 出洞/超限时：读上面的坑位 6、7，改 `p2m_tpl_ext2.lean` / `CHUNK_BITS` 后重新 dispatch
+
+### 只读本地副本（不想走 GitHub）
+
+本地同源副本在 `D:/B++/WorkBuddy/ci_repo/`，与仓库 `main` 分支内容一致
+（本地是工作副本，改动需 `push_files.py` 同步到远端）。
