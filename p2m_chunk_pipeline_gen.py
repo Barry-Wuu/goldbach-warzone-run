@@ -49,6 +49,27 @@ def run(script, arg):
     return out
 
 
+def cert_one(B):
+    """单块：覆盖+打包。返回 (B, 摘要)。"""
+    wp = os.path.join(WD, 'p2m_block_%d_walk23.json' % B)
+    if not os.path.exists(wp):
+        out = run('p2m_block_cover_compact.py', B)
+        key = [l for l in out.splitlines() if 'after prune' in l]
+        return B, (key[-1].strip() if key else 'done')
+    return B, 'cached'
+
+
+def certs_parallel(B0, nb):
+    """并行跑 20 块的证书生成（每块一个子进程）。"""
+    from concurrent.futures import ThreadPoolExecutor
+    workers = int(os.environ.get('P2M_CERT_WORKERS') or min(8, (os.cpu_count() or 2)))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for B, msg in ex.map(cert_one, range(B0, B0 + nb)):
+            log('B%d %s' % (B, msg))
+    for B in range(B0, B0 + nb):
+        run('p2m_pack_tight23.py', B)
+
+
 def main():
     plan = json.load(open(PLAN, encoding='utf-8'))
     info = plan[KEY]
@@ -56,7 +77,7 @@ def main():
     B0 = info['b0']
     st = load_st()
     st['tid'] = tid
-    log('start B0=%d range=[%d,%d)' % (B0, B0, B0 + NB - 1))
+    log('start B0=%d range=[%d,%d)' % (B0, B0 + NB))
 
     t = g('/theorems/' + tid)
     if t.get('status') == 'Proved':
@@ -68,13 +89,7 @@ def main():
 
     if not st.get('certs_done'):
         t0 = time.time()
-        for B in range(B0, B0 + NB):
-            wp = os.path.join(WD, 'p2m_block_%d_walk23.json' % B)
-            if not os.path.exists(wp):
-                out = run('p2m_block_cover_compact.py', B)
-                key = [l for l in out.splitlines() if 'after prune' in l]
-                log('B%d %s' % (B, key[-1].strip() if key else 'done'))
-            run('p2m_pack_tight23.py', B)
+        certs_parallel(B0, NB)
         st['certs_done'] = True
         st['certs_secs'] = round(time.time() - t0)
         save_st(st)
@@ -122,7 +137,7 @@ def main():
             save_st(st)
             log('ACCEPTED in %ds' % st['secs'])
             break
-        time.sleep(15)
+        time.sleep(10)
 
 
 if __name__ == '__main__':
