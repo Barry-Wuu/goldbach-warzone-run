@@ -113,7 +113,7 @@ def main():
 
     # 补洞：numpy argsort 在不同平台可能有并列顺序差异，导致个别偶数丢覆盖。
     # 对每个 cnt==0 的位置，恢复一个已删除、能覆盖它的 q。
-    holes = np.where(cnt == 0)[0]
+    holes = np.where(cnt <= 0)[0]
     if holes.size:
         # 反向索引：偶数下标 -> 覆盖它的 q 下标（升序，优先恢复小的）
         rev = {}
@@ -130,7 +130,7 @@ def main():
         print('  restored %d q for holes' % holes.size, flush=True)
 
     Q = [qa[i] for i in range(len(qa)) if alive[i]]
-    unc2 = int((cnt == 0).sum())
+    unc2 = int((cnt <= 0).sum())
     print('  after prune: |Q|=%d  removed=%d  uncovered=%d  (%.1fs)'
           % (len(Q), removed, unc2, time.time() - t1), flush=True)
     assert unc2 == 0, 'uncovered evens remain'
