@@ -77,10 +77,10 @@ def main():
         for B in range(B0, B0 + NB):
             wp = os.path.join(WD, 'p2m_block_%d_walk.json' % B)
             if not os.path.exists(wp):
-                out = run('p2m_block_cover22.py', B)
+                out = run('p2m_block_cover23.py', B)
                 key = [l for l in out.splitlines() if 'after prune' in l]
                 log('B%d %s' % (B, key[-1].strip() if key else 'done'))
-            run('p2m_pack_tight22.py', B)
+            run('p2m_pack_tight23.py', B)
         st['certs_done'] = True
         st['certs_secs'] = round(time.time() - t0)
         save_st(st)
