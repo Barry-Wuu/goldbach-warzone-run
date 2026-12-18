@@ -842,3 +842,14 @@ link 归约 sketch 由 sweep 与本地双线自动补：某 link 的 25 个 chun
 
 收尾路径不变：chunk 证满 → link 归约 sketch（随 chunk 进度自动补）→ 父归约 --force 重试
 → 父 Proved 即按规则收口、流水线自停。
+
+### 三、链子会被一次瞬时失败打断（2026-12-19 20:00）
+
+两轮连续挂在 `Run actions/checkout@v4` 这一步 —— 不是代码问题，是 checkout 的瞬时失败。
+但后果很重：rechain job 和 sweep job 都在 checkout 之后，checkout 挂了就等于
+「上一轮没派下一轮」，自续跑链直接断掉（连续两轮没有新 run 出现）。
+
+修法：sweep / rechain 两个关键 job 不用 actions/checkout，改成自己 clone 并重试 6 次
+（每次间隔 20s）；chunk job 仍用官方 checkout（它挂掉只影响那一个 chunk）。
+另外 rechain 的「还剩多少 chunk」改用已证缓存算（proved_cache_<grp>.json 每轮入库），
+省掉接缝处那 200-400s 的 2000 次状态查询。
