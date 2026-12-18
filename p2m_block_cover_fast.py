@@ -13,7 +13,7 @@ p2m_gen.R_LIMIT = (1 << 23) - 1
 p2m_gen.PS_F_LIMIT = 32767
 p2m_gen.NPS_LIMIT = 3
 p2m_gen.E_LIMIT = 15
-p2m_gen.WITNESSES = (2,)
+p2m_gen.WITNESSES = (2, 3)
 # 扩展 fOK 上限（需配合 p2m_tpl_ext.lean 框架）
 if os.environ.get('P2M_EXT_FOK'):
     p2m_gen.F_LIMIT = int(os.environ['P2M_EXT_FOK'])
