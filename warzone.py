@@ -116,13 +116,26 @@ def nl(lo, hi, parent):
             % (lo, hi, parent, lo - (lo % 500) if lo % 500 else lo, lo, lo, hi - 1))
 
 
-def create_nodes(tok, B0, parent_label, k_start):
+def create_nodes(tok, B0, parent_label, k_start, parent_tid=None):
+    # 协作幂等：别人建过的节点直接跳过（父 decomposition + 搜索双路），只 POST 缺失的
+    coop = None
+    existing = {}
+    try:
+        import p2m_coop as coop
+        if parent_tid:
+            existing = coop.decomp_children(parent_tid)
+    except Exception as e:
+        log('coop: decomp check skipped (%s)' % e)
     problems = []
     for i in range(NCHUNK):
         k = k_start + i
         lo = B0 + i * CHUNK
         hi = lo + CHUNK
         short = 'segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp23_k%04d' % k
+        if short in existing:
+            continue
+        if coop and coop.find_node(short):
+            continue
         problems.append({
             'theorem_name': 'Richstein2001.' + short,
             'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (grp23 chunk %d of 2000)'
@@ -133,12 +146,15 @@ def create_nodes(tok, B0, parent_label, k_start):
             'source': SOURCE % parent_label,
             'tags': TAGS,
         })
+    if not problems:
+        log('coop: all %d nodes already exist (by any session) -> nothing to create' % NCHUNK)
+        return {'jobs': []}
     body = json.dumps({'problems': problems}, ensure_ascii=False).encode('utf-8')
     req = urllib.request.Request(P2M + '/submit-problem', data=body, method='POST',
         headers={'User-Agent': 'x', 'Authorization': 'Bearer ' + tok,
                  'Content-Type': 'application/json'})
     r = json.loads(urllib.request.urlopen(req, timeout=180).read())
-    log('submit-problem: %d jobs' % len(r.get('jobs', [])))
+    log('submit-problem: %d jobs (skipped %d existing)' % (len(r.get('jobs', [])), NCHUNK - len(problems)))
     return r
 
 
@@ -163,10 +179,12 @@ def scan_max_k(tok, limit=800):
     return mx
 
 
-def collect_nodes(tok, k_start, tries=40):
+def collect_nodes(tok, k_start, parent_tid=None, tries=40):
     """收集 k_start..k_start+24 的 25 个子节点 ID。
 
-    优先用 /publish-jobs（带 theorem_id 字段，确定性）；不够的再逐个 search 补。
+    优先级：0) 父节点 decomposition（别人建的，不依赖搜索索引）
+            1) /publish-jobs（我提交的，确定性高）
+            2) 逐个 search 补齐。
     key 必须是短名（不带 namespace 点）——pipeline 按短名查。
     """
     import re
@@ -177,6 +195,18 @@ def collect_nodes(tok, k_start, tries=40):
 
     short = {}
     want = {short_of(k_start + i) for i in range(NCHUNK)}
+
+    # 0) 协作幂等：父节点 decomposition 里别人建的孩子直接采用
+    if parent_tid:
+        try:
+            import p2m_coop
+            for nm, tid in p2m_coop.decomp_children(parent_tid).items():
+                if nm in want:
+                    short[nm] = tid
+            if short:
+                log('coop: adopted %d nodes from parent decomposition' % len(short))
+        except Exception as e:
+            log('coop: decomp adopt skipped (%s)' % e)
 
     # 1) publish-jobs（我提交的，确定性高）
     for off in (0, 100, 200):
@@ -256,6 +286,14 @@ def make_sketch(B0, parent_label, k_start):
 
 
 def submit_sketch(tok, parent_tid, sketch_path, B0):
+    # 协作幂等：任何人已交过在途/已接受的 sketch 就不再重复提交
+    try:
+        from p2m_coop import sketch_exists
+        if sketch_exists(parent_tid):
+            log('sketch already exists on %s (by any session) -> skip' % parent_tid)
+            return 'SKIPPED'
+    except Exception as e:
+        log('sketch_exists check skipped: %s' % e)
     expl = ('Reduction sketch for %s (blocks %d-%d): import the 25 chunk theorems and '
             'dispatch b to the unique chunk covering it by nested by_cases; each chunk is '
             'a 20-block direct certificate closed by RSFrame.block_of_cov.'
@@ -425,13 +463,13 @@ def main():
     # 1. 子节点
     if not args.skip_nodes:
         try:
-            create_nodes(tok, B0, parent_short, k_start)
+            create_nodes(tok, B0, parent_short, k_start, parent_tid=parent_tid)
         except urllib.error.HTTPError as e:
             log('submit-problem: %s %s' % (e.code, e.read().decode()[:200]))
         time.sleep(20)
 
     # 2. 收集
-    nodes = collect_nodes(tok, k_start)
+    nodes = collect_nodes(tok, k_start, parent_tid=parent_tid)
     log('nodes collected: %d' % len(nodes))
     # 断言：key 是短名
     for k in nodes:
