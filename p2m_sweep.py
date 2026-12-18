@@ -117,12 +117,19 @@ def sketch_missing(links, ids):
             keys.append(hit)
         if not ok:
             continue
+        # 已经 Proved 的 link 不用再交 sketch（否则每次 sweep 都刷一堆无用提交）
+        try:
+            node = g('/theorems/' + tid)
+        except Exception:
+            continue
+        if node.get('status') == 'Proved':
+            done[label] = 'proved'
+            continue
         try:
             subs = g('/theorems/%s/submissions?limit=20' % tid).get('submissions', []) or []
         except Exception:
             continue
-        if any(x.get('status') in ('SKETCH_ACCEPTED', 'ACCEPTED')
-               and ('grp17 link %s ' % label) in (x.get('explanation') or '') for x in subs):
+        if any(x.get('status') in ('SKETCH_ACCEPTED', 'ACCEPTED') for x in subs):
             done[label] = 'accepted'
             continue
         alt = ','.join('%d:Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_%s'
