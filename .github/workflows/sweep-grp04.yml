@@ -29,7 +29,7 @@ env:
   P2M_BUSY_WORKFLOW: sweep-grp04.yml
   P2M_PARENT_TID: 462d350d-abb0-53fa-aa27-3ddf5789cc66
   # 认领表保留 3 小时：轮次加快后仓库提交可能撞车，认领过期会重复派工。
-  P2M_CLAIM_TTL: '10800'
+  P2M_CLAIM_TTL: '5400'
 
 jobs:
   sweep:
@@ -48,7 +48,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install deps
-        run: pip install numpy sympy
+        run: pip install numpy
 
       - id: s
         env:
@@ -70,7 +70,7 @@ jobs:
           git config user.name  'prove2me-bot'
           git config user.email 'bot@prove2me.local'
           git add all_grp04_ids.json chunk_plan_grp04.json grp04_open_links.json plan_run.json local_claims_grp04.json block_index_grp04.json proved_cache_grp04.json || true
-          git diff --staged --quiet || (git commit -m 'sweep: refresh grp04 chunk registry' && (git push || echo 'push failed (non-fatal)'))
+          git diff --staged --quiet || (git commit -m 'sweep: refresh grp04 chunk registry' && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
 
   chunk:
     needs: sweep
@@ -90,7 +90,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install deps
-        run: pip install numpy sympy
+        run: pip install numpy
 
       - name: Close chunk ${{ matrix.key }}
         env:
@@ -99,7 +99,9 @@ jobs:
           P2M_B0: ${{ matrix.b0 }}
           P2M_PLAN: chunk_plan_grp04.json
           P2M_NOWAIT: '1'
-          P2M_WAIT_SEC: '90'
+          # 平台裁决时延中位 187s（最快 24s），等满 90s 纯属浪费 runner：
+          # 30s 足够抓到「秒失败」（CE 之类），其余交给平台异步裁决。
+          P2M_WAIT_SEC: '30'
           P2M_GUARD_LINKS: grp04_open_links.json
           P2M_BLOCK_INDEX: block_index_grp04.json
         run: |
@@ -135,7 +137,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install deps
-        run: pip install numpy sympy
+        run: pip install numpy
 
       - name: Chain next round
         env:
