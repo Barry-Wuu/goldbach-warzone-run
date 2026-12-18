@@ -22,6 +22,8 @@ env:
   P2M_PLAN_FILE: chunk_plan_grp19.json
   P2M_LINKS_FILE: grp19_open_links.json
   P2M_CLAIMS_FILE: local_claims_grp19.json
+  P2M_GUARD_LINKS: grp19_all_links.json
+  P2M_BLOCK_INDEX: block_index_grp19.json
 
 jobs:
   sweep:
@@ -29,6 +31,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: write
     outputs:
       matrix: ${{ steps.s.outputs.matrix }}
     steps:
@@ -60,7 +63,7 @@ jobs:
         run: |
           git config user.name  'prove2me-bot'
           git config user.email 'bot@prove2me.local'
-          git add all_grp19_ids.json chunk_plan_grp19.json grp19_open_links.json plan_run.json local_claims_grp19.json || true
+          git add all_grp19_ids.json chunk_plan_grp19.json grp19_open_links.json plan_run.json local_claims_grp19.json block_index_grp19.json || true
           git diff --staged --quiet || (git commit -m 'sweep: refresh grp19 chunk registry' && (git push || echo 'push failed (non-fatal)'))
 
   chunk:
@@ -101,3 +104,32 @@ jobs:
           name: state-${{ matrix.key }}
           path: state/
           if-no-files-found: ignore
+
+  # 自续跑：GitHub 的 cron 在本仓库从未触发过（事件数 0），
+  # 改由上一轮结束后自行派发下一轮，形成闭环。
+  # 只有「仍有未证 chunk」才续跑；战区清空后自然停止。
+  rechain:
+    needs: [sweep, chunk]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy
+
+      - name: Chain next round
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          P2M_WORKFLOW: sweep-grp19.yml
+        run: |
+          python p2m_rechain.py || true
