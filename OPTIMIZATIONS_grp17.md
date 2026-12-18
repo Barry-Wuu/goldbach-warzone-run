@@ -216,3 +216,37 @@ python p2m_dispatch.py --cap 16 --max "${MAX_CHUNKS:-12}" --github-output
     报错文案「no restorable q」容易误导成「有 q 但被删了」。
 13. **放宽 `fOK` 要同步扩素数池**：只改上限不改池，`prime_of_coprime_PR` 的
     `minFac <= 42112` 与 `gcd f PR = 1` 就推不出素性，Lean 会 CE。
+### 补充：素数池扩大的「盲区」与二次 CE（2026-12-18 晚）
+
+第一次按上面思路放宽 `fOK` 后提交，平台给了 **CE**，20 段 `seg` 全部
+`decide` 成 false：
+
+```
+line 552: Tactic `decide` proved that the proposition
+  RSFrame.seg 52677360000000 52677360995692 ... is false
+```
+
+原因：`fpool` 的最高层用素数池 `PR`。池从 36742 扩到 42112 之后，
+**落在 `[36864, 42112]` 的素数 fr 变成了「池里的素数」**，
+`gcd(fr, PR) != 1` → `fOK` 判 false → `certOK` 失败 → 整段 `seg` 为 false。
+本地统计：20 段里 **627 条**记录踩在这个窗口里（每段 22~47 条），
+所以 20 段全挂。
+
+修法在模板侧，把阶乘层从 `191!` 提到 `205!`（上界 42436）：
+
+```
+def fpool (f : ℕ) : ℕ :=
+  cond (Nat.blt f 9) (Nat.factorial 2) (cond (Nat.blt f 81) (Nat.factorial 8)
+    (cond (Nat.blt f 6561) (Nat.factorial 80) (cond (Nat.blt f 31684) (Nat.factorial 177)
+      (cond (Nat.blt f 42436) (Nat.factorial 205) PR))))
+```
+
+这样 `PR` 层只负责 `f >= 42436` 的情形，而这些 `f` 必然 `> 42112`（不在池里），
+**盲区彻底消失**。不变式是：
+
+> **PR 层的起点必须大于素数池覆盖的上界**，否则两者之间的素数会被 fOK 判 false。
+
+`verify_sol.py` 已升级为**精确复刻** Lean 的 `fOK` 语义（从 solution 源码里
+自动探测 `F_LIMIT / POOL_MAX / PR_TIER`，并断言 `PR_TIER > POOL_MAX`），
+这类「生成器以为合法、Lean 侧不认」的错现在本地就能拦住 ——
+第一版校验器只查 `fr <= 上限` 且 `fr` 是素数，漏掉了「fr 在池里」这一条。
