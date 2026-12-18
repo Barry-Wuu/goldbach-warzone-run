@@ -78,8 +78,9 @@ def busy_chunks():
     if tok:
         h['Authorization'] = 'Bearer ' + tok
     try:
+        wffile = os.environ.get('P2M_BUSY_WORKFLOW', 'chunks-grp17.yml')
         req = urllib.request.Request(
-            'https://api.github.com/repos/%s/actions/workflows/chunks-grp17.yml/runs?per_page=6' % REPO,
+            'https://api.github.com/repos/%s/actions/workflows/%s/runs?per_page=6' % (REPO, wffile),
             headers=h)
         runs = json.loads(urllib.request.urlopen(req, timeout=60).read())
         for r in runs.get('workflow_runs', []):
@@ -92,7 +93,7 @@ def busy_chunks():
                 jl = json.loads(urllib.request.urlopen(req2, timeout=60).read()).get('jobs', [])
                 for j in jl:
                     if j.get('status') in ('queued', 'in_progress'):
-                        m = re.search(r'grp17_k(\d+[a-z]?)', j.get('name', ''))
+                        m = re.search(r'%s_k(\d+[a-z]?)' % re.escape(GRP), j.get('name', ''))
                         if m:
                             busy.add(m.group(1))
             except Exception:
@@ -257,8 +258,13 @@ def sketch_missing(links, ids):
         # 例如 grp20_k1943 仍是 Open，但 grp20_v2_k1943 已 Proved 且覆盖同一区间，
         # 直接调用 v2 版本即可，不必重复证明。
         for it in items:
-            it['use_name'] = it.get('proved_by') or it['name']
-            L.append('import Theorems.Thm_' + it['use_name'].replace('.', '_'))
+            use = it.get('proved_by') or it['name']
+            # 复用他人节点时，检索口径给的是短名（无命名空间），
+            # 平台模块名却是 Theorems.Thm_<完整名去点>，这里补回命名空间。
+            if '.' not in use:
+                use = 'Richstein2001.' + use
+            it['use_name'] = use
+            L.append('import Theorems.Thm_' + use.replace('.', '_'))
         L += ['', 'set_option maxRecDepth 200000',
               'theorem solution (b : Nat) (hb : b < 400000001)',
               '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + 25 * CHUNK),
