@@ -853,3 +853,19 @@ link 归约 sketch 由 sweep 与本地双线自动补：某 link 的 25 个 chun
 （每次间隔 20s）；chunk job 仍用官方 checkout（它挂掉只影响那一个 chunk）。
 另外 rechain 的「还剩多少 chunk」改用已证缓存算（proved_cache_<grp>.json 每轮入库），
 省掉接缝处那 200-400s 的 2000 次状态查询。
+
+---
+
+## Kaggle 云端算力（免费加 CPU 核，2026-12-19）
+
+grp14 等战区的证书计算是纯 CPU 密集任务（脚本只用标准库 + numpy，Kaggle 预装）。
+**Kaggle 免费 CPU notebook = 4 核 / 30GB / 12h 会话 / CPU 无每周时长上限 / 可联网 / 后台跑**，
+是当前最合适的"加核"平台（Colab 免费版关标签页即断，不适合无人值守；Codespaces 仅 2 核）。
+
+- `kaggle_worker_grp14.ipynb` —— 自包含 notebook：从 raw 拉必要脚本（不 clone 2.8G 仓库）、
+  从 Kaggle Secrets 读 `P2M_API_KEY`、分片去重、4 核持续池提交即走，11.5h 自动收尾。
+- `KAGGLE_CLOUD_COMPUTE.md` —— 平台额度调研、开跑 3 步、分片协同、注意事项。
+
+后续 agent/用户：开 N 个 Kaggle 实例，各设不同 `KAGGLE_SHARD`（0..N-1，`KAGGLE_NSHARD=N`），
+`Save & Run All` 即可与本地池/CI 三路并行。已 Proved chunk 由平台状态自动跳过，重跑无副作用。
+**注意**：Kaggle 需先验证手机号才有 Internet 开关；Accelerator 保持 None 不占 GPU 配额。
