@@ -579,3 +579,64 @@ python p2m_zone_tree_scan.py --parent-tid 01dbf0b6-9c96-5b8d-b5d8-afd9af6c2f5b -
 | 父 Open，link 层为空 | grp04, grp05, grp06, grp07, grp08, grp09, grp10, grp12, grp14 |
 
 part_2 全部 25 个战区：父节点全 Proved，归约证明全 ACCEPTED。
+
+## grp03 战区：三个新坑（2026-12-18 20:00）
+
+part_3 grp03（52080000-52119999）是 part_3 剩下的最大缺口，本轮开始收它。
+开工前的权威普查（link 分解树 + 区间标题检索两口径交叉）：
+
+| 项 | 数值 |
+|---|---|
+| link 节点已存在 | 48 个（s01, s03, s04, s06..s22, s24..s50），全部已证 |
+| chunk 节点已存在 | k0001..k1346，全部已证（k1251..k1346 不挂在任何 link 树下） |
+| 缺口 | link 32 个（s02, s05, s51..s80）、chunk 654 个（k1347..k2000） |
+
+### 坑 1：分解树是「提交证明时」才长出来的
+
+`/theorems/<tid>/decompositions` 里的 children 不是发布关系，而是**导入关系**：
+平台在**你为该节点提交证明**的那一刻，才把这次提交 import 的子定理挂成树。于是：
+
+- grp03 父节点 `5c2dee28-e9e4-5bb8-9e56-02fa764316bb` 从没被提交过证明 → 树里只有定义根，
+  **看不到那 48 个已证 link**；
+- grp16 父节点有 Nickrobbins95 提交的一版 sketch（SKETCH_ACCEPTED）→ 树里就有全部 80 个 link；
+- link 同理：s03 交过 sketch → 树里有 25 个 chunk；s02 没有 → 树是空的。
+
+结论：**「树里没有」不等于「平台没有」**，只说明「没人提交过归约」。
+新战区的第一步必须是提交一版父归约（此时多数 link 未证，平台判 SKETCH_ACCEPTED），树才会出现。
+`p2m_parent_proof.py` 因此加了 `--links-file` 兜底：树为空时从 link 名册生成归约并提交，
+把 80 个 link 一次性挂上树；等 link 全证了再走原来的「从树上读」路径交最终归约。
+
+### 坑 2：plain 名字被预留，节点却查不到
+
+grp03 的**全部** plain 名字都被占住了：
+
+    POST /submit-problem
+    problems[-1]: A theorem with theorem_name
+    "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp03_k1347" already exists
+
+但同一区间 `52106920-52106939` 在标题检索里 **0 条**，`/theorems?q=` 按名字也搜不到，
+`publish-jobs` 窗口里同样没有 —— 典型的「名字预留、节点不存在」，
+与 grp11 当年「发布期磁盘满」留下的残留同源。
+
+所以 grp03 的缺口节点一律走 **b 变体**（`k1347b` / `s51b`）。全链路本来就支持：
+`p2m_sweep.py` 的 `_k(\d+[a-z]?)$` 正则、`p2m_dispatch.py` 的 `int(k.rstrip('b'))`、
+计划表 key `grp03_k1347b` 都能正确处理，不用改引擎。
+
+### 坑 3：`publish-jobs` 只是最近窗口，不是全量索引
+
+`GET /publish-jobs?kind=problem` 报 `total=7191`，实际只有 6274 个不同名字，
+而且 **part_3_grp03 一个都没有**（它的节点 2026-12-16 发布，早被挤出窗口）。
+结论：publish-jobs 只能看「刚刚发布的东西」，判真仍然靠
+分解树（48 个 link 树一次性回填 1200 个 chunk tid）+ 区间标题检索（`block_index_grp03.json`：1346/2000 已证）。
+
+### 这一轮的产出
+
+| 文件 | 说明 |
+|---|---|
+| `p2m_grp03_create.py` | 补建缺失节点：plain 被占 → 自动改用 b 变体 |
+| `p2m_grp03_registry.py` | 名册生成：link 树 + 区块索引 + publish-jobs 三源合并出 tid |
+| `p2m_grp03_prep.py` | grp03 版备料脚本（区间检索判真 + 幂等） |
+| `all_grp03_ids.json` / `chunk_plan_grp03.json` | chunk tid 名册与计划表 |
+| `grp03_all_links.json` / `grp03_open_links.json` / `grp03_link_nodes.json` | link 名册、未证 link、父归约兜底 |
+| `block_index_grp03.json` | 2000 区间真值索引（1346 已证 / 654 空） |
+| `.github/workflows/sweep-grp03.yml` | 常驻流水线：sweep → chunk（6 并发）→ rechain 自续跑 |
