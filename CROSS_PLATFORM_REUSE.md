@@ -2,7 +2,8 @@
 
 > 结论先行：**重复劳动确实存在，但不在"同一段数被证两遍"的意义上**；
 > 两边做的是同一类交付物（分块见证证书），却覆盖几乎不重叠的数值区间。
-> **证书文件不能直接搬运**（命题层、工具链钉版、静态守卫、验收流水线四道硬约束）；
+> **证书文件不能直接搬运**（工具链钉版、静态守卫、验收流水线是硬约束；
+命题层经实测已从"根本性障碍"降级为"换一层外壳"——定义根是公开的）；
 > **证书载荷（纯数据）可以搬，而且那才是有价值、可审计的部分。**
 
 本文所有断言均以本次实测为依据：Prove2Me 侧数据来自 `prove2.me/api/v1`，
@@ -81,28 +82,40 @@ submission `2e2dd389-…`），我们的生成器 `p2m_parent_proof.py` 独立�
 
 以下每条都有实测或源码依据，不是推测。
 
-### 3.1 命题层：`GoldbachSieve.survivors` 是平台私有模块
+### 3.1 命题层：定义根其实是公开的，缺的只是一个 import 白名单名额
 
-我们的 chunk 命题写成 `q ∈ GoldbachSieve.survivors …`，而 `survivors` 定义在
-Prove2Me 服务端的 `Definitions.Def_GoldbachSieve` 里（公开的
-prove2me_workspace 仓库中该目录是空的，模块只存在于服务端）。
-对方的静态守卫只放行 Mathlib / Main / Statements / Lib.* / New.* / 任务 gap.imports
-里列出的模块 / 已验真的社区模块，**`Definitions.Def_GoldbachSieve` 不在其中**。
+我们的 chunk 命题写成 `q ∈ GoldbachSieve.survivors …`。实测结论：**定义根不是平台私有的**
+—— `GET /definitions/66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb` 直接返回完整 Lean 源码：
 
-> 本地移植的守卫扫描结果：每个 chunk 证书恰好命中 1 条 import_not_allowed。
+`@lean
+def survivors (lo hi cutoff : ℕ) : Finset ℕ :=
+  let primes := (Finset.Icc 2 cutoff).filter Nat.Prime
+  (Finset.Icc (max 2 lo) hi).filter fun q =>
+    (primes.filter (fun r => r ∣ q ∧ r ≠ q)).card = 0
+`@
 
-但更关键的一点常被忽略：**我们的证书载荷本身已经独立证明了 q 是素数**。
+我们已把它逐字节 vendored 到 `Definitions/Def_GoldbachSieve.lean`（sha256 `6f63d2bc…`，
+见 `definition_root.json`），并写进证据清单的 `defs` 数组
+—— **这与 goldbach.tech 的 `defs` 语义（定义根里每个模块的源文件哈希）完全对齐**。
 
-每个 chunk 证书里的每个见证 q 都带一条 Pocklington 记录 (a, R, f_i^{e_i})，
-由 `RSFrame` 从记录本身重新推出 q 的素性——不依赖任何外部素性表，也**不依赖
-`survivors` 的定义**。所以：
+更关键的是这段定义让我们看清了命题的真正形状。`survivors(lo,hi,R)` =
+「[max 2 lo, hi] 中不被任何 ≤R 的素数整除（筛除素数自身除外）的数」。
+而我们的 cutoff 恒为 2×10^7 = √(4×10^14)：
 
-* `survivors` 的定义只在 **Lean 外壳**层面需要翻译（对方仓库本地重建 + 补一条
-  `survivors → Nat.Prime` 引理即可；按 Richstein 2001 的用法，筛除上界 2×10^7
-  恰是 √(4×10^14)，该引理在 4×10^14 以内成立，**不削弱命题**）；
-* 而**载荷层根本不需要翻译**：Pocklington 记录是「与证明器无关的素性证据」，
-  对方用 `Nat.Prime` + `Nat.pow` 重新核验一遍，就得到形状完全正确的
-  `StrongGoldbach` 见证。这正是「搬数据而非搬文件」的具体含义。
+* 若 q 是合数，其最小素因子 r ≤ √q ≤ 2×10^7 = R，且 r ∣ q、r ≠ q → q **不是**存活数；
+* 若 q 是素数，≤R 的素数中只有 q 自身整除它，而定义显式保留筛除素数自身 → q **是**存活数。
+
+所以在 4×10^14 以内，**`survivors(lo,hi,2×10^7)` 恰好等于区间内的素数集**。
+也就是说我们的 chunk 命题字面上就是逐块的 `StrongGoldbach`
+（n = p + q，p 素数且 p ≤ 5569，q 素数）。
+
+因此搬运到对方仓库不是「换一套数学对象」，而是**换一层外壳**：
+把上面那段定义内联进同一个 .lean 文件（只需删掉 `set_option autoImplicit false`
+这一行——它不在对方放行的 set_option 形式里），把 q 的成员条件改写成 `Nat.Prime q`
+（或保留存活数写法并补一条 `survivors → Nat.Prime` 引理），再按第 3.4 节走他们的核验。
+对方的 import 白名单不再是障碍：定义变成同文件里的 `def`，不产生任何 import。
+
+另一件常被忽略的事：**我们的证书载荷本身已经独立证明了 q 是素数**。
 
 ### 3.2 工具链钉版：Mathlib 提交不同
 
@@ -160,7 +173,8 @@ prove2me_workspace 仓库中该目录是空的，模块只存在于服务端）�
 
 | 资产 | 可否跨平台搬运 | 说明 |
 | --- | --- | --- |
-| Lean 证书**文件**（chunk） | ❌ 原样不行；改写后可 | 需重建 `survivors`、改 `set_option`、换 Mathlib 重验、走 KProof + 净室复核 |
+| Lean 证书**文件**（chunk） | ❌ 原样不行；改写后可 | 定义根可内联（已 vendored）、改 `set_option`、换 Mathlib 重验、走 KProof + 净室复核 |
+| **定义根** `GoldbachSieve` | ✅ | 平台公开源码，已 vendored（sha256 `6f63d2bc…`），可内联进对方文件 |
 | 父节点**归约证明** | ❌ | 80 个模块导入、81 条守卫拒绝、超 16 依赖预算 |
 | **证书载荷**（Pocklington 记录 (a, R, f_i^{e_i})、覆盖位掩码、块边界） | ✅ **这才是可搬的** | 纯数据，与证明器无关；记录自带素性证明，对方用 `Nat.Prime` 重述即可，**连 `survivors` 翻译层都不需要** |
 | **已证结论**（"块 X 的每个偶数都是两素数之和"） | ✅ 以**数据**形式 | 需要一个可复核的重述层，而不是一个可 import 的模块 |
@@ -191,8 +205,10 @@ prove2me_workspace 仓库中该目录是空的，模块只存在于服务端）�
 
 ## 6. 若真要把一个 chunk 证书送进 goldbach.tech：改写清单
 
-1. 在对方仓库本地重建 `survivors`（筛除素数上界 2×10^7 的区间存活集），
-   并证明 `survivors → Nat.Prime`（依赖 √(4×10^14) = 2×10^7）；
+1. 把 `Definitions/Def_GoldbachSieve.lean` 的定义**内联**进同一个 .lean 文件
+   （删掉 `set_option autoImplicit false` 那一行），避免触发对方的 import 白名单；
+2. 把命题从"q 是存活数"改写成 `Nat.Prime q`（落到 `StrongGoldbach` 的形状），
+   或补一条 `survivors → Nat.Prime` 引理（依赖 √(4×10^14) = 2×10^7）；
 2. 把命题从"q 是存活数"改写成 `Nat.Prime q`（落到 `StrongGoldbach` 的形状），
    或补一条桥接引理后直接复用；
 3. 三行 `set_option` 改成 `… in` 作用域形式；
