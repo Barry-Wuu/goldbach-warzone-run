@@ -52,7 +52,12 @@ def main():
     t0 = time.time()
     print('block b=%d [%d,%d)' % (B, start, end), flush=True)
 
-    primes = seg_primes(start - 10000, end - 1, base_primes(int(end ** 0.5) + 2))
+    # 基准素数表：同一 chunk 里 20 个块的 sqrt 界只差 ±1，
+    # 允许用 P2M_BASE_BOUND 传入整 chunk 的最大界（是超集，筛法结果不变），
+    # 省掉每块重算一次 ~7.2e6 的素数表（实测约 1.4s/块）。
+    _bb = os.environ.get('P2M_BASE_BOUND')
+    _bound = int(_bb) if _bb else int(end ** 0.5) + 2
+    primes = seg_primes(start - 10000, end - 1, base_primes(_bound))
     certs = {}
     for q in primes:
         c = make_cert(q)
