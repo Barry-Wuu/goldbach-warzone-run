@@ -88,6 +88,20 @@ def main():
     t = sub(t, 'allg_sound 20 PR 1 %d PR_ok' % (int(old_b) - 2),
             'allg_sound 20 PR 1 %d PR_ok' % POOL_N, 'allg_sound')
 
+    # 4b) 消除 fOK 的「素数池盲区」
+    #     fpool 的最高层用素数池 PR。池扩到 42112 后，落在 [36864, 42112] 的
+    #     素数 fr 会「落进池里」-> gcd(fr, PR) != 1 -> fOK 判 false ->
+    #     certOK 失败 -> seg 为 false（平台侧表现为 CE）。
+    #     修法：把阶乘层从 191! 提到 205!（上界 42436），让 PR 层只负责
+    #     f >= 42436 的情形；这些 f 必然 > 42112，不在池里 -> 盲区消失。
+    t = sub(t, 'cond (Nat.blt f 36864) (Nat.factorial 191) PR',
+            'cond (Nat.blt f 42436) (Nat.factorial 205) PR', 'fpool tier')
+    t = sub(t, 'by_cases c5 : f < 36864',
+            'by_cases c5 : f < 42436', 'fOK_prime tier test')
+    t = sub(t, "exact prime_of_coprime_fact 191 36863 f (by norm_num) h1' (by omega) h3'",
+            "exact prime_of_coprime_fact 205 42435 f (by norm_num) h1' (by omega) h3'",
+            'fOK_prime 205!')
+
     # 4) fOK 上限
     t = sub(t, 'Nat.ble f %d' % OLD_FOK, 'Nat.ble f %d' % FOK_MAX, 'fOK limit')
     t = sub(t, 'prime_of_coprime_PR %d f' % OLD_FOK,
@@ -113,6 +127,9 @@ def main():
     assert ('hB : B < %d * %d' % (BOUND, BOUND)) in t
     assert ('allg PR 1 %d 20' % POOL_N) in t
     assert ('prime_of_coprime_PR %d f' % FOK_MAX) in t
+    assert 'cond (Nat.blt f 42436) (Nat.factorial 205) PR' in t
+    assert 'prime_of_coprime_fact 205 42435 f' in t
+    assert '191 36863' not in t
 
     open(DST, 'w', encoding='utf-8').write(t)
     print('wrote %s (%d bytes)' % (DST, os.path.getsize(DST)))
