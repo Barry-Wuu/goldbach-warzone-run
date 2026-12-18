@@ -17,11 +17,13 @@ sys.path.insert(0, WD)
 from p2m_ci_api import g, post, token
 
 REPO = 'Barry-Wuu/goldbach-warzone-run'
-IDS = os.path.join(WD, 'all_grp17_ids.json')
-PLAN = os.path.join(WD, 'chunk_plan_grp17.json')
-LINKS = os.path.join(WD, 'open_links_grp17.json')
+IDS = os.path.join(WD, os.environ.get('P2M_IDS_FILE', 'all_grp17_ids.json'))
+PLAN = os.path.join(WD, os.environ.get('P2M_PLAN_FILE', 'chunk_plan_grp17.json'))
+LINKS = os.path.join(WD, os.environ.get('P2M_LINKS_FILE', 'open_links_grp17.json'))
 OUT = os.path.join(WD, 'plan_run.json')
-GRPBASE = 52640000
+GRP = os.environ.get('P2M_GRP', 'grp17')
+PART = os.environ.get('P2M_PART', 'part_3')
+GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
 CHUNK = 20
 
 
@@ -35,7 +37,7 @@ def key_of(name):
 
 
 def collect_ids(ids):
-    for off in (0, 100, 200, 300):
+    for off in range(0, 1200, 100):
         try:
             r = g('/publish-jobs?limit=100&offset=%d' % off)
         except Exception:
@@ -43,14 +45,14 @@ def collect_ids(ids):
         jl = r.get('publish_jobs', []) or []
         for j in jl:
             nm = j.get('theorem_name') or ''
-            if 'part_3_grp17_k' in nm and j.get('theorem_id'):
+            if '%s_%s_k' % (PART, GRP) in nm and j.get('theorem_id'):
                 k = key_of(nm)
                 if k:
                     ids[k] = j['theorem_id']
         if len(jl) < 100:
             break
-    for q in ['part_3_grp17_k1', 'part_3_grp17_k13', 'part_3_grp17_k15',
-              'part_3_grp17_k17', 'part_3_grp17_k19']:
+    for q in ['%s_%s_k1' % (PART, GRP), '%s_%s_k13' % (PART, GRP), '%s_%s_k15' % (PART, GRP),
+              '%s_%s_k17' % (PART, GRP), '%s_%s_k19' % (PART, GRP)]:
         for off in (0, 100):
             try:
                 r = g('/theorems?limit=100&offset=%d&view=compact&q=%s' % (off, q))
@@ -59,7 +61,7 @@ def collect_ids(ids):
             ts = r.get('theorems', []) or []
             for t in ts:
                 nm = t.get('theorem_name') or ''
-                if 'part_3_grp17_k' in nm:
+                if '%s_%s_k' % (PART, GRP) in nm:
                     k = key_of(nm)
                     if k:
                         ids[k] = t.get('theorem_id') or t.get('id')
@@ -132,13 +134,13 @@ def sketch_missing(links, ids):
         if any(x.get('status') in ('SKETCH_ACCEPTED', 'ACCEPTED') for x in subs):
             done[label] = 'accepted'
             continue
-        alt = ','.join('%d:Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_%s'
-                       % (i, k) for i, k in enumerate(keys) if k != str(first + i))
+        alt = ','.join('%d:Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_%s'
+                       % (i, PART, GRP, k) for i, k in enumerate(keys) if k != str(first + i))
         b0 = GRPBASE + (s - 1) * 500
-        sketch = os.path.join(WD, 'p2m_sketch_%s.lean' % label)
+        sketch = os.path.join(WD, 'p2m_sketch_%s_%s.lean' % (GRP, label))
         L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
         for k in keys:
-            L.append('import Theorems.Thm_' + ('Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_' + k).replace('.', '_'))
+            L.append('import Theorems.Thm_' + ('Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_%s' % (PART, GRP, k)).replace('.', '_'))
         L += ['', 'set_option maxRecDepth 200000',
               'theorem solution (b : Nat) (hb : b < 400000001)',
               '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + 25 * CHUNK),
@@ -151,7 +153,7 @@ def sketch_missing(links, ids):
         ind = '  '
         for i in range(25):
             bound = b0 + (i + 1) * CHUNK
-            call = ('exact Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_'
+            call = ('exact Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
                     + keys[i] + ' b hb (by omega) ')
             if i < 24:
                 L.append(ind + 'by_cases hk%d : b < %d' % (i, bound))
@@ -173,10 +175,10 @@ def sketch_missing(links, ids):
 def submit_sketch(tid, path, b0, label):
     import uuid
     bnd = '----wb' + uuid.uuid4().hex
-    expl = ('Reduction sketch for grp17 link %s (blocks %d-%d): import the 25 chunk theorems '
+    expl = ('Reduction sketch for %s link %s (blocks %d-%d): import the 25 chunk theorems '
             'and dispatch b to the unique chunk covering it by nested by_cases; each chunk '
             'is a 20-block direct certificate closed by RSFrame.block_of_cov.'
-            % (label, b0, b0 + 25 * CHUNK))
+            % (GRP, label, b0, b0 + 25 * CHUNK))
     body = []
     for k, v in (('theorem_id', tid), ('proof_type', 'prove'), ('explanation', expl)):
         body.append(('--%s' % bnd + chr(13) + chr(10) +
@@ -236,7 +238,7 @@ def main():
     todo = []
     cand = []
     for k, tid in ids.items():
-        pk = 'grp17_k%s' % k
+        pk = '%s_k%s' % (GRP, k)
         if k in busy:
             continue
         cand.append((pk, k, tid))
