@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""grp 级父节点的 reduction proof 生成 / 提交器。
+
+grp 级节点（如 ..._part_3_grp17）的命题覆盖 40000 个块，被分解成 80 个
+link（每个 500 块）；每个 link 又被分解成 25 个 chunk。
+父节点自身的证明 = 对 b 做**平衡二叉 case split**，落到唯一那个 link 上，
+再调用 link 的定理（link 的命题与父节点只差 hlo / hhi 两个界）。
+
+用法:
+    python p2m_parent_proof.py --parent-tid <tid> [--submit] [--dry-run]
+"""
+import argparse, json, os, re, sys, time, uuid
+
+WD = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, WD)
+from p2m_ci_api import g, token
+
+BASE = 'https://prove2.me/api/v1'
+
+
+def log(*a):
+    print('[parent %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def parent_bounds(tid):
+    """从父节点的 formal_statement 里解析 (hlo : X <= b) / (hhi : b < Y)。"""
+    st = g('/theorems/%s' % tid).get('formal_statement') or ''
+    lo = re.search(r'\(hlo\s*:\s*(\d+)\s*<=\s*b\)', st)
+    hi = re.search(r'\(hhi\s*:\s*b\s*<\s*(\d+)\)', st)
+    assert lo and hi, 'cannot parse parent bounds from formal_statement'
+    return int(lo.group(1)), int(hi.group(1))
+
+
+def children(tid):
+    # 一个节点可能有多个 decomposition（初始的 + 提交证明后新增的），
+    # 要挑子节点最多的那个，否则会拿到只有 definition 的那一份。
+    r = g('/theorems/%s/decompositions' % tid)
+    best = []
+    for dec in (r.get('decompositions') or []):
+        ch = dec.get('children', [])
+        n = len([c for c in ch if c.get('theorem_id')])
+        if n > len(best):
+            best = ch
+    ch = best
+    out = []
+    for c in ch:
+        if not c.get('theorem_id'):
+            continue
+        nm = c.get('theorem_name') or ''
+        m = re.search(r'_s(\d+)$', nm)
+        out.append({'name': nm, 'tid': c['theorem_id'], 'status': c.get('status'),
+                    'ord': int(m.group(1)) if m else c.get('ordinal')})
+    out.sort(key=lambda x: x['ord'])
+    return out
+
+
+def gen_proof(tid, lo_b, hi_b, links):
+    """links: 已按 ordinal 排好序的子 link 列表。"""
+    P = 'Richstein2001'
+    full = links[0]['name'].rsplit('_s', 1)[0] if links else \
+        'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3'
+    L = []
+    L.append('import Definitions.Def_GoldbachSieve')
+    L.append('import Mathlib.Algebra.Ring.Parity')
+    for c in links:
+        mod = 'Theorems.Thm_' + c['name'].replace('.', '_')
+        L.append('import ' + mod)
+    L.append('')
+    L.append('/-! Reduction of `%s` (blocks [%d, %d)) to %d contiguous children; '
+             'a balanced case split on b selects the child, whose statement is the '
+             "parent's with only the hlo / hhi bounds changed. -/" % (full, lo_b, hi_b, len(links)))
+    L.append('')
+    L.append('theorem solution (b : Nat) (hb : b < 400000001)')
+    L.append('    (hlo : %d <= b) (hhi : b < %d) :' % (lo_b, hi_b))
+    L.append('    forall (n : Nat), Membership.mem ((Finset.Icc (max 4 (b * 1000000))')
+    L.append('      (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1))).filter (fun n => Even n)) n ->')
+    L.append('      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\\')
+    L.append('        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)')
+    L.append('          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\')
+    L.append('          n = p + q := by')
+    per = (hi_b - lo_b) // len(links)     # 每个 link 的块数
+
+    def emit(a, b, level):
+        """link 序号区间 [a, b]（0-based）；level 0 的 rcases 不带 bullet，其余每层带 '·'"""
+        ind = '  ' * max(1, level)
+        bul = '' if level == 0 else '· '
+        if a == b:
+            c = links[a]
+            L.append(ind + bul + 'exact %s b hb (by omega) (by omega)' % c['name'])
+            return
+        mid = (a + b) // 2
+        bound = lo_b + (mid + 1) * per
+        L.append(ind + bul + 'rcases Nat.lt_or_ge b %d with h%d | h%d' % (bound, mid, mid))
+        emit(a, mid, level + 1)
+        emit(mid + 1, b, level + 1)
+
+    emit(0, len(links) - 1, 0)
+    L.append('')
+    return chr(10).join(L)
+
+
+def submit(tid, path, expl):
+    bnd = '----wb' + uuid.uuid4().hex
+    body = []
+    for k, v in (('theorem_id', tid), ('proof_type', 'prove'), ('explanation', expl)):
+        body.append(('--%s' % bnd + chr(13) + chr(10) +
+                     'Content-Disposition: form-data; name="' + k + '"' + chr(13) + chr(10) + chr(13) + chr(10) +
+                     v + chr(13) + chr(10)).encode())
+    body.append(('--%s' % bnd + chr(13) + chr(10) +
+                 'Content-Disposition: form-data; name="file"; filename="solution.lean"' +
+                 chr(13) + chr(10) + 'Content-Type: text/plain' + chr(13) + chr(10) + chr(13) + chr(10)).encode())
+    body.append(open(path, 'rb').read())
+    body.append((chr(13) + chr(10) + '--%s--' % bnd + chr(13) + chr(10)).encode())
+    req = urllib.request.Request(
+        BASE + '/verify', data=b''.join(body), method='POST',
+        headers={'User-Agent': 'x', 'Authorization': 'Bearer ' + token(),
+                 'Content-Type': 'multipart/form-data; boundary=' + bnd})
+    import urllib.request
+    r = json.loads(urllib.request.urlopen(req, timeout=180).read())
+    return r.get('status') or r.get('submission_id'), r.get('submission_id')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--parent-tid', required=True)
+    ap.add_argument('--parent-name', default=None)
+    ap.add_argument('--submit', action='store_true')
+    ap.add_argument('--dry-run', action='store_true')
+    a = ap.parse_args()
+
+    lo_b, hi_b = parent_bounds(a.parent_tid)
+    links = children(a.parent_tid)
+    log('parent blocks [%d,%d) links=%d' % (lo_b, hi_b, len(links)))
+    notproved = [c for c in links if c.get('status') != 'Proved']
+    for c in notproved:
+        log('  未 Proved: %s (%s)' % (c['name'], c.get('status')))
+    if notproved:
+        log('还有 %d 个 link 未 Proved，暂不提交' % len(notproved))
+        return 1
+
+    src = gen_proof(a.parent_tid, lo_b, hi_b, links)
+    out = os.path.join(WD, 'p2m_parent_%s.lean' % (a.parent_name or a.parent_tid))
+    open(out, 'w', encoding='utf-8').write(src)
+    log('wrote %s (%d bytes)' % (out, len(src.encode('utf-8'))))
+    if a.dry_run or not a.submit:
+        return 0
+
+    pname = links[0]['name'].rsplit('_s', 1)[0] if links else a.parent_tid
+    expl = ('Reduction of `%s` to %d contiguous block ranges; a balanced case split on b '
+            "selects the child link, whose statement is the parent's with only the hlo / hhi "
+            'bounds changed.' % (pname, len(links)))
+    st, sid = submit(a.parent_tid, out, expl)
+    log('submitted -> %s %s' % (sid, st))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
