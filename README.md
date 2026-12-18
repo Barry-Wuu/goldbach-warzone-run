@@ -55,6 +55,22 @@ D:/B++/Py313/python.exe D:/B++/WorkBuddy/ci_repo/warzone.py <B0> --label s52
 实测每 8 分钟出 3–4 个 ACCEPTED。把 CI 并发改成 25 不会更快，只会让 25 个 1MB 文件
 同时砸向平台触发 `ERROR: Verification timed out after 300s`。
 
+## 多会话协作规则（拾荒避撞，必读）
+
+多个 agent 会话会同时攻同一个战区。顺序和避撞规则如下：
+
+1. **顺序永远是：节点 → sketch → 证 chunk。** 父节点在全部子节点 Proved 后自动变
+   Proved，不要手动"prove"父节点。
+2. **先查再建**：建节点 / 交 sketch 前先按全名搜平台、查 decompositions；
+   搜得到节点就复用 tid 不重建，sketch 被人挂过就不重交（`p2m_ensure.py`）。
+3. **在证节点中途被人证完 → 立刻标已证、继续下一项**：`p2m_chunk_pipeline_fast.py`
+   与 `p2m_chunk_pipeline_gen.py` 在轮询验证结果期间每 ~30s 查一次节点状态，
+   一旦发现节点已被其他会话证完，直接把 state 标为 `ACCEPTED
+   (proved by others mid-flight)` 并退出，不再重投、不再干等。
+   重投前的检查（stage 0 与 resubmit 分支）同样生效。
+4. 反过来也一样：自己交出去的 PENDING 如果发现节点已被别人点亮，那条提交作废即可，
+   不用管平台最终判什么。
+
 ## 战区现状
 
 | 战区 | 区块 | 状态 |

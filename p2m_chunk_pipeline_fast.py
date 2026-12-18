@@ -181,6 +181,22 @@ def main():
             st['status'] = s2
             save_st(st)
             log('status %s' % s2)
+        # 协作幂等：等待验证期间节点可能已被其他会话证完 —— 直接标已证，继续下一项
+        if s2 not in TERM:
+            polls = st.get('polls', 0) + 1
+            st['polls'] = polls
+            if polls % 2 == 0:   # 每 ~30s 查一次节点状态
+                try:
+                    t3 = g('/theorems/' + tid)
+                except Exception:
+                    t3 = {}
+                if t3.get('status') == 'Proved':
+                    st['status'] = 'ACCEPTED'
+                    st['skipped'] = 'proved by others mid-flight'
+                    st.pop('sid', None)
+                    save_st(st)
+                    log('node proved by another session mid-flight -> done')
+                    break
         if NOWAIT and (time.time() - t0) > WAIT_SEC:
             log('NOWAIT: leave verification to platform (status %s)' % st.get('status'))
             st['status'] = 'SUBMITTED'

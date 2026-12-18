@@ -137,6 +137,18 @@ def main():
             save_st(st)
             log('ACCEPTED in %ds' % st['secs'])
             break
+        # 协作幂等：等待验证期间节点可能已被其他会话证完 —— 直接标已证，继续下一项
+        try:
+            t3 = g('/theorems/' + tid)
+        except Exception:
+            t3 = {}
+        if t3.get('status') == 'Proved':
+            st['status'] = 'ACCEPTED'
+            st['skipped'] = 'proved by others mid-flight'
+            st.pop('sid', None)
+            save_st(st)
+            log('node proved by another session mid-flight -> done')
+            break
         time.sleep(10)
 
 
