@@ -18,6 +18,8 @@ jobs:
   sweep:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     outputs:
       matrix: ${{ steps.s.outputs.matrix }}
     steps:
@@ -50,7 +52,7 @@ jobs:
           git config user.name  'prove2me-bot'
           git config user.email 'bot@prove2me.local'
           git add all_grp17_ids.json chunk_plan_grp17.json open_links_grp17.json plan_run.json || true
-          git diff --staged --quiet || (git commit -m 'sweep: refresh grp17 chunk registry' && git push)
+          git diff --staged --quiet || (git commit -m 'sweep: refresh grp17 chunk registry' && (git push || echo 'push failed (non-fatal)'))
 
   chunk:
     needs: sweep
