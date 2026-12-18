@@ -131,7 +131,7 @@ def sketch_missing(links, ids):
         sketch = os.path.join(WD, 'p2m_sketch_%s.lean' % label)
         L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
         for k in keys:
-            L.append('import Theorems.Thm_Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_' + k)
+            L.append('import Theorems.Thm_' + ('Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_' + k).replace('.', '_'))
         L += ['', 'set_option maxRecDepth 200000',
               'theorem solution (b : Nat) (hb : b < 400000001)',
               '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + 25 * CHUNK),
