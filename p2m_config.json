@@ -1,0 +1,69 @@
+{
+  "platform": "prove2.me",
+  "api_base": "https://prove2.me/api/v1",
+  "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+  "lean_channel": "platform-pinned",
+  "file_size_limit_bytes": 1048576,
+  "verify_slots": 5,
+  "recommended_parallel_jobs": 6,
+  "definitions_root": [
+    "Definitions.Def_GoldbachSieve"
+  ],
+  "libraries": [
+    "Mathlib.Algebra.Ring.Parity",
+    "Mathlib.Data.Nat.Factorial.Basic",
+    "Mathlib.FieldTheory.Finite.Basic",
+    "Mathlib.Tactic.LinearCombination"
+  ],
+  "warzones": {
+    "grp17": {
+      "base_block": 52640000,
+      "links": 80,
+      "chunk_blocks": 20,
+      "status": "closed",
+      "parent_theorem_id": "390b5df4-765f-5de4-ace9-4b009ecd28f6"
+    },
+    "grp19": {
+      "base_block": 52720000,
+      "links": 80,
+      "chunk_blocks": 20,
+      "status": "open",
+      "open_links": [
+        "s65",
+        "s66",
+        "s67",
+        "s68",
+        "s69",
+        "s70",
+        "s71",
+        "s72",
+        "s73",
+        "s74",
+        "s75",
+        "s76",
+        "s77",
+        "s78",
+        "s79",
+        "s80"
+      ],
+      "open_range_blocks": [
+        52752000,
+        52760000
+      ]
+    }
+  },
+  "cross_platform": {
+    "goldbach_tech": {
+      "repo": "HELPMEEADICE/goldbach-proofs",
+      "lean": "4.36.0",
+      "lean_compiler_commit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+      "mathlib_commit": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+      "trusted_module_index": "https://www.goldbach.tech/verified-imports.json",
+      "max_proof_bytes": 2097152,
+      "max_community_deps": 16,
+      "stage2_source_compile_limit_minutes": 30,
+      "stage2_kernel_check_limit_minutes": 20,
+      "stage2_memory_limit_gib": 16
+    }
+  }
+}
