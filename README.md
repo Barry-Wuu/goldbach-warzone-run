@@ -692,3 +692,39 @@ grp16 此前已经有对方的一版 SKETCH_ACCEPTED。
 顺带的副作用也是收获：grp04 因此第一次有了 80 个 link 节点（b 变体），
 分解树也建起来了（dec1 children=81 named=80），战区从「link 层为空」变成「骨架已立」；
 同理，grp16 补交父归约后树也更完整了。
+## part_3 grp04 战区（2026-12-19 开战）
+
+grp04（52120000-52159999）是 part_3 剩下的战区之一。本轮开工时的实况：
+
+| 项 | 状态 |
+|---|---|
+| 父节点 | Open；已交过一版父归约（SKETCH_ACCEPTED），分解树挂着 80 个 link |
+| link | 80/80 节点已建（b 变体），**0 个已证** |
+| chunk | **0 个节点** —— 本轮要建 2000 个 |
+
+按「父 Proved = 战区收官」的规则，grp04 要收口必须把 link 证出来，
+而每个 link 之下还要 25 个 chunk，所以这一战区的工作量是
+**2000 个 chunk 节点 + 2000 次证明**（grp03 那边已有 1357 个 chunk 是白捡的）。
+
+### 平台命名现实：整层 part_3 的 plain 名字都被预留
+
+grp04 的 plain link 名、plain chunk 名同样报 `already exists`，只有 b 变体可建。
+这已经不是 grp03 的个例，而是 **part_3 整层的现象**（平台侧预留过全量命名）。
+新建战区的标准流程因此固定为：**一律建 b 变体**。
+
+### 本轮新增的通用工具
+
+| 文件 | 说明 |
+|---|---|
+| `p2m_zone_links.py` | 通用 link 名册收集器（按 publish-jobs 捞 tid） |
+| `p2m_zone_registry.py` | 通用战区名册生成器（ids / plan / links / parent_tids，任何 zone 通用） |
+| `p2m_grp04_create.py` | grp04 建节点（`P2M_STAGE=chunks` 只建 chunk，跳过 link） |
+| `.github/workflows/sweep-grp04.yml` | grp04 常驻流水线；父归约用 `--force` 随 link 进度重试 |
+
+### 一个必须记住的坑：publish-jobs 只是最近窗口
+
+grp04 的 2000 个 chunk 陆续发布时，最早那批（k0001 附近）很快就被挤出窗口，
+`GET /publish-jobs` 再也查不到 —— 当时只有 `[1..10]` 这类缺口。
+取 tid 的可靠办法是**区块级索引**（按标题区间检索，索引的是标题不是名字，
+不会因为发布顺序而丢），所以名册生成器同时吃三路来源：
+link 分解树 + 区块索引 + publish-jobs。
