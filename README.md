@@ -854,18 +854,31 @@ link 归约 sketch 由 sweep 与本地双线自动补：某 link 的 25 个 chun
 另外 rechain 的「还剩多少 chunk」改用已证缓存算（proved_cache_<grp>.json 每轮入库），
 省掉接缝处那 200-400s 的 2000 次状态查询。
 
----
+### 四、还有第三方在动这块地 —— 以及一条能绕开 20 job 上限的路（2026-12-19 07:30）
 
-## Kaggle 云端算力（免费加 CPU 核，2026-12-19）
+用户问「有没有别人也在证剩余节点」，全量扫了 2080 个 grp04 节点（2080 次 GET）：
 
-grp14 等战区的证书计算是纯 CPU 密集任务（脚本只用标准库 + numpy，Kaggle 预装）。
-**Kaggle 免费 CPU notebook = 4 核 / 30GB / 12h 会话 / CPU 无每周时长上限 / 可联网 / 后台跑**，
-是当前最合适的"加核"平台（Colab 免费版关标签页即断，不适合无人值守；Codespaces 仅 2 核）。
+| 发现 | 事实 |
+|---|---|
+| 第三方平台账号 | `3f3e9271-d4ca-435f-9515-86eaee05b7f0`（既不是我们 `6345b30a`，也不是 Nickrobbins95 会话的 `a9c5687f`） |
+| 他们证了什么 | **6 个 link（s67b、s69b-s73b）+ 对应 150 个 chunk**，覆盖 k1651b-k1675b 与 k1701b-k1825b |
+| 什么时候 | 18:35-18:50 UTC（本地 02:35-02:50），每件 1 次提交、全部 ACCEPTED |
+| 现在还动吗 | **不动了**：最后一件在 5 小时前；最近 100 条平台提交 100% 是我们的 |
+| 他们的 link 归约 explanation | "The block indices $...\le b<...$ split into 25 disjoint half-open intervals..." —— 与我们 sweep 的措辞不同，是另一套独立实现 |
 
-- `kaggle_worker_grp14.ipynb` —— 自包含 notebook：从 raw 拉必要脚本（不 clone 2.8G 仓库）、
-  从 Kaggle Secrets 读 `P2M_API_KEY`、分片去重、4 核持续池提交即走，11.5h 自动收尾。
-- `KAGGLE_CLOUD_COMPUTE.md` —— 平台额度调研、开跑 3 步、分片协同、注意事项。
+**没有造成重复劳动**：CI chunk job 开工前查节点状态（已证即秒退）、dispatch 用每轮新鲜的状态表、
+本地工人建证书前也会查平台提交记录 —— 对方那 150 个 chunk 不会被我们重做，
+而且它们的成果**已经计入**我们的进度（887→1016 那段扫描里就包含它们）。
 
-后续 agent/用户：开 N 个 Kaggle 实例，各设不同 `KAGGLE_SHARD`（0..N-1，`KAGGLE_NSHARD=N`），
-`Save & Run All` 即可与本地池/CI 三路并行。已 Proved chunk 由平台状态自动跳过，重跑无副作用。
-**注意**：Kaggle 需先验证手机号才有 Internet 开关；Accelerator 保持 None 不占 GPU 配额。
+另外仓库里还多出第三方的提交者 `Barry-Wuu@users.noreply.github.com`，
+他们做的是**绕开 GitHub 20 job 上限**的方案：
+
+- `KAGGLE_CLOUD_COMPUTE.md` + `kaggle_worker_grp14.ipynb`：用 **Kaggle 免费 4 核 CPU notebook**（CPU 无周配额、单会话 12h、
+  可后台 `Save & Run All`）跑证书计算，绕开仓库并发上限；分片 + 平台状态 + 区块守卫三重去重。
+- 我们照着做了 grp04 版：`kaggle_worker_grp04.ipynb` —— 同样的持续池，但**只吃中间段**
+  （`KAGGLE_FROM=1501` / `KAGGLE_TO=1800`），把队头让给 CI、队尾让给本地顶班，
+  三方靠平台状态去重（Proved 即跳过）。
+
+用法（需要 Kaggle 账号 + 手机验证 + 一个名为 `P2M_API_KEY` 的 secret）：
+上传 notebook → Settings 里 Internet=On、Accelerator=None → `Save & Run All`；
+多开几份就改 `KAGGLE_SHARD`（0/1/2/3）+ `KAGGLE_NSHARD=4`，每个实例 +4 核。
