@@ -23,6 +23,9 @@ PART = os.environ.get('P2M_PART', 'part_3')
 GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
 CHUNK = 20
 MAX_TRY = 3
+# 认领表 TTL（秒）：默认 1800。轮次加快后同一 chunk 可能在更长窗口内仍被占用，
+# 可用 P2M_CLAIM_TTL 调长，避免仓库提交冲突导致认领丢失而重复派工。
+CLAIM_TTL = int(os.environ.get('P2M_CLAIM_TTL', '1800'))
 
 
 def log(*a):
@@ -165,7 +168,7 @@ def main():
         except Exception:
             claimed = {}
     now = time.time()
-    claimed = {k: v for k, v in claimed.items() if now - float(v.get('at', 0)) < 1800}
+    claimed = {k: v for k, v in claimed.items() if now - float(v.get('at', 0)) < CLAIM_TTL}
     if claimed:
         log('避让中（别的 worker 认领）：%s' % sorted(claimed))
 
@@ -235,7 +238,7 @@ def main():
         if os.path.exists(cpath):
             cur = json.load(open(cpath))
         now = time.time()
-        cur = {k: v for k, v in cur.items() if now - float(v.get('at', 0)) < 1800}
+        cur = {k: v for k, v in cur.items() if now - float(v.get('at', 0)) < CLAIM_TTL}
         for t in todo:
             cur.setdefault(t['key'], {'b0': t['b0'], 'at': now, 'by': 'ci'})
         json.dump(cur, open(cpath, 'w'), indent=1)
