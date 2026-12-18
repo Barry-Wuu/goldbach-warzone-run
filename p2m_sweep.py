@@ -299,6 +299,20 @@ def main():
     json.dump(ids, open(IDS, 'w'), indent=1)
     log('ids: %d' % len(ids))
 
+    # 区块级索引：把「哪些区块已经被证过」落盘，供 dispatch 与 chunk job 复用。
+    # 平行节点（v2 变体 / b 变体 / 重建节点）会被同一区间归并，
+    # 任一兄弟节点 Proved 即视为该区块已证。
+    guard_links = os.environ.get('P2M_GUARD_LINKS', '')
+    if guard_links and os.path.exists(guard_links):
+        try:
+            import p2m_block_guard as BG
+            gidx, gproved = BG.refresh_index(json.load(open(guard_links)),
+                                            os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'),
+                                            os.environ.get('P2M_PLAN_FILE', None))
+            log('block index: %d 区块，%d 已证' % (len(gidx), len(gproved)))
+        except Exception as e:
+            log('block index failed: %r' % (e,))
+
     try:
         links = json.load(open(LINKS))
     except Exception:
