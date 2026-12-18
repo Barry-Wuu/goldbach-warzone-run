@@ -506,3 +506,49 @@ CI 首轮把 **同一批 12 个 chunk 重复提交了 4 次**。根因是索引�
 
 另有一处结构性缺口：**s59 开头 17 个 chunk（52869000-52869320）连节点都没建**，
 得先补建节点再证。其余待证 chunk 节点已存在，可直接证。
+
+## grp11 收官：战区其实早已被别人证完（2026-12-18 18:20）
+
+用户指示「直接去打 part_3_grp11，注意运用别人已证的部分」。执行结果：**不需要证 ——
+整个战区已经由 Nickrobbins95 证完**。
+
+```
+父节点 01dbf0b6-9c96-5b8d-b5d8-afd9af6c2f5b  Proved
+归约证明 c2088274-86a1-4e2c-9689-5e854d6d1b84  ACCEPTED (Nickrobbins95, 2026-12-18 10:06)
+80 link  全 Proved
+2000 chunk 全 Proved
+```
+
+核验用的是**分解树口径**（`p2m_zone_tree_scan.py`，新工具，7 秒扫完 2080 节点）：
+
+```bash
+python p2m_zone_tree_scan.py --parent-tid 01dbf0b6-9c96-5b8d-b5d8-afd9af6c2f5b --zone grp11
+```
+
+### 我在这次任务里犯的错，以及怎么修的
+
+一开始我用**区间标题检索**判定 grp11「平台空白」，结论是错的 —— 真实情况是 100% 已证。
+根因是 `/theorems?q=` 检索的三个坑（详见 `p2m_block_search.py` 顶部文档）：
+
+1. **长查询串分词后不匹配**：用完整 theorem_name 查返回 0 条，只有短片段才命中。
+2. **每页硬上限 100 条 + 按相关度排序**：新增节点会把旧节点挤出第一页。
+   我用它扫 80 个 link，只认出 11 个 —— 已证战区被判成空白。
+3. **索引是快照，滞后于平台发布**：建索引时全空 ≠ 平台没有已证节点。
+
+修法：新增 `p2m_zone_tree_scan.py`，走**分解树口径**（父 -> link -> chunk 逐层 GET），
+不受检索排序与分词影响，7 秒扫完一个战区。这才是判真的权威来源。
+
+**代价**：我在错误结论下建了 3 个重复 link 节点（`grp11_s01b` / `s03b` / `s04b`），
+它们与已证的 plain `grp11_s01` / `s03` 区间完全重叠。已用
+`PATCH /theorems/<tid>` 设 `deprecated_at` 弃用；已证的 plain 节点未受影响（复核 Proved、
+`deprecated_at=None`）。
+
+### part_3 全部 25 个战区的真实状态（分解树口径，2026-12-18 18:20）
+
+| 状态 | 战区 |
+|---|---|
+| 收官（父 Proved + 归约 ACCEPTED） | grp01, grp02, grp11, grp13, grp15, grp17, grp18, grp19, grp20, grp21, grp22, grp23, grp24, grp25 |
+| 父 Open，link 全 Proved、chunk 全 Proved（缺最后归约） | grp16（80 link 中 42 Proved / 38 Open，chunk 1050/1050 全 Proved） |
+| 父 Open，link 层为空 | grp03, grp04, grp05, grp06, grp07, grp08, grp09, grp10, grp12, grp14 |
+
+part_2 全部 25 个战区：父节点全 Proved，归约证明全 ACCEPTED。
