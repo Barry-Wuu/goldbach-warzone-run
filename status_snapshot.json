@@ -1,0 +1,12 @@
+{
+ "grp17_parent": "390b5df4-765f-5de4-ace9-4b009ecd28f6",
+ "parent_status": "Proved",
+ "chunks_total": 943,
+ "chunks_proved": 943,
+ "links_total": 36,
+ "links_proved": 80,
+ "chunk_status_counts": {
+  "Proved": 943
+ },
+ "checked_at": "2026-12-18 09:26:41"
+}
