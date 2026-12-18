@@ -435,3 +435,74 @@ r = g('/theorems?limit=100&view=compact&q=' + quote('52798500-52798519'))
 python p2m_block_search.py --zone grp20 --base 52760000 --count 2000 \
     --out block_index_grp20.json
 ```
+## grp22 实测：CI 全链路验证（2026-12-18 05:50）
+
+grp19/grp20 收官后，用 grp22（blocks 52840000-52879999）做了一次完整的 CI 实战测试，
+结果暴露并修掉了四个真问题。
+
+### 问题 1：远端 `sweep-grp22.yml` 的 base 是错的
+
+```yaml
+P2M_GRPBASE: '52720000'     # 错！grp22 实际是 52840000-52879999
+```
+
+base 决定每个 chunk 的 `b0 = base + (k-1)*20`。错了整整 120000 个块，
+生成出来的证明会指向错误的区间。修正为 `52840000` 后，
+`plan.b0` 与平台节点的 `formal_statement` 区间**逐条吻合**：
+
+```
+grp22_k1548 plan_b0=52870940  platform_range=('52870940', '52870960')  link=s62
+grp22_k1556 plan_b0=52871100  platform_range=('52871100', '52871120')  link=s63
+```
+
+### 问题 2：grp22 的 ids / plan 键名与我们的约定不一致
+
+远端 `all_grp22_ids.json` 的键是 `k0002` 这种带前缀的形式，
+而 `p2m_dispatch.py` / `p2m_sweep.py` 期望的是 `0002`（纯数字）。
+`chunk_plan_grp22.json` 更糟：只有 3 个条目，且都带 `_invalid: true` 标记。
+按我们的约定重建后：1983 个 chunk、527 个 Open，全部带正确的 `b0`/`tid`/`link`。
+
+### 问题 3：索引全量重扫太慢
+
+全量扫 2000 个区间要 **329 秒**，每轮 sweep 都全扫不可接受。
+改成**增量**（`p2m_block_search.refresh`）：只重扫「缓存里没有」或「缓存里未证」的区间，
+已证区间沿用缓存（已证几乎不会回退）。
+
+```
+区间 2000 个：需重扫 544，已证缓存 1456
+用时 98s：1565/2000 区间已证
+```
+
+### 问题 4：索引是旧快照 -> 重复提交
+
+CI 首轮把 **同一批 12 个 chunk 重复提交了 4 次**。根因是索引与 plan 都是
+扫描时刻的旧快照：平台已 Proved，但索引里还是 Open，于是每轮都重派。
+增量刷新修好后，新一轮派发的是 **k1572-k1587**（全新待证区块），
+零重复提交。
+
+（统计时注意：`/submissions` 窗口会重复返回同一条记录，按 `submission.id` 去重后
+每个 chunk 只提交 **1 次**。)
+
+### grp22 的 CI 跑通实录
+
+```
+50232241355 sweep-grp22  sweep success + 12 chunk success + rechain success
+50233185940 sweep-grp22  ->  自动续跑
+50233887215 sweep-grp22  ->  再续跑
+50235449336 sweep-grp22  sweep success + 16 chunk（k1572-k1587，无重复）
+```
+
+`rechain` job 负责派发下一轮；`concurrency.cancel-in-progress: false` 让新旧两轮
+排队而不是互相取消（旧轮被取消会让状态看起来像失败，容易误判）。
+
+### grp22 当前状态
+
+| 项 | 值 |
+|---|---|
+| 区块范围 | 52840000-52879999 |
+| 已证区块 | 1565 / 2000（区间标题检索口径） |
+| 待证 link | s59-s80 共 22 个 |
+| 分解树已证 chunk | 1522 / 1750 |
+
+另有一处结构性缺口：**s59 开头 17 个 chunk（52869000-52869320）连节点都没建**，
+得先补建节点再证。其余待证 chunk 节点已存在，可直接证。
