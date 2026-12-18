@@ -105,7 +105,25 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      # 同 sweep/rechain：checkout 瞬时失败会一次性打掉一整轮 chunk，
+      # 自己 clone 并重试，代价只是多几秒。
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 15s"
+            sleep 15
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
 
       - uses: actions/setup-python@v5
         with:
