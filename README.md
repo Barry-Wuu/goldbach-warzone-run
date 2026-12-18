@@ -368,3 +368,70 @@ python p2m_block_guard.py --links grp20_all_links.json --plan chunk_plan_grp20.j
 
 CI：`.github/workflows/sweep-grp19.yml`、`.github/workflows/sweep-grp20.yml`
 （均为 sweep + chunk + rechain 三段，max-parallel 6）。
+
+## 决定性的一课：按**区间标题**识别已证，而不是按节点名（2026-12-18 收官）
+
+### 问题
+
+我一度把 grp20 的 s78（blocks 52798500-52798999）判成「25 个 chunk 待证」，
+于是连续派工去证它。实际上那 25 段区块**早就被别人证过了**，只是证它们的是
+一组**平行节点**：
+
+```
+segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp20_v2_k1926   Proved
+segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp20_k1926     Proved   <- 我在证的这个
+```
+
+两者覆盖**同一段区块** `[52798500, 52798520)`，只是名字不同。
+
+### 为什么之前的判据会漏
+
+父节点的分解树里只挂了**一份**（`grp20_k1926`），`v2` 那份不在树里；
+我们仓库 `chunk_plan.json` 记的也是名字最早的那份。于是：
+
+* 看分解树 -> 看到 `grp20_k1926` 是 Open -> 以为待证；
+* 看 plan 里的 tid -> 同样是 Open -> 以为待证；
+* 而 `grp20_v2_k1926` 是 Proved 这件事，**两条路径都看不到**。
+
+### 解法：按 chunk 区间标题检索
+
+每个 chunk 节点在平台上都有形如
+`Segmented sieve witnesses, blocks 52798500-52798519 (grp20 chunk 1926 of 2000)`
+的标题。用 `/theorems?q=` 检索区间串，**所有覆盖该区间的平行节点会一并返回**：
+
+```python
+# p2m_block_search.py
+r = g('/theorems?limit=100&view=compact&q=' + quote('52798500-52798519'))
+# -> 2 条：grp20_v2_k1926 (Proved) 与 grp20_k1926 (Proved)
+```
+
+实测效率：精确区间串命中该区间的全部节点；前缀串 `blocks 527985` 一次返回 53 条
+（约 25 个 chunk 的所有变体）。扫完 grp19 400 个区间 37 秒，grp20 2000 个 230 秒。
+
+### 落到 CI 上的三处改动
+
+1. **索引**：`p2m_block_search.py` 扫出 `lo -> [节点列表]`，任一节点 Proved 即算该区块已证；
+   落盘为 `block_index_<zone>.json`，sweep 阶段刷新、chunk/dispatch 阶段只读。
+2. **派工前跳过**：`p2m_dispatch.py` 命中已证区块就不再派 —— 省下平台核验额度。
+3. **sketch 引用覆盖者**：`p2m_sweep.py` 生成 link sketch 时，若某 chunk 由平行节点证过，
+   就 `import` 并调用**那个已证的节点**（如 `grp20_v2_k1943`），而不是仍为 Open 的原节点。
+
+### 效果
+
+改造后一次性扫出真相：
+
+| 战区 | chunk | 已证区块 | link | 父节点 |
+|---|---|---|---|---|
+| `grp19` part_3（blocks 52720000-52759999） | 2000 | **2000** | 80/80 Proved | **Proved** |
+| `grp20` part_3（blocks 52760000-52799999） | 2000 | **2000** | 80/80 Proved | **Proved** |
+
+两个战区**全部收官**。原先「grp19 还剩 42 个、grp20 还剩 26 个」的判断全是误判 ——
+真值是**零**。
+
+教训一句话：**判重要按命题（区间），不要按名字**。
+平台上的节点名不唯一，但「这段区块有没有被证过」是唯一且可检索的。
+
+```bash
+python p2m_block_search.py --zone grp20 --base 52760000 --count 2000 \
+    --out block_index_grp20.json
+```
