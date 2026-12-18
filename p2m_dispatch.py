@@ -30,19 +30,29 @@ def log(*a):
 
 
 def chunk_statuses(links, ids):
-    """用 link 的 decomposition 拿 chunk 状态（少请求）。"""
+    """用 link 的 decomposition 拿 chunk 的状态与 theorem_id（少请求）。
+
+    分解树是比 publish-jobs 稳得多的来源：publish-jobs 只保留最近若干条，
+    一次建 400 个节点就会把旧的挤出窗口；而分解树永远给出当前的全部子节点。
+    这里顺带把 theorem_id 回填进 ids，让 ids 文件能从空自愈。
+    """
     st = {}
     for label, tid in sorted(links.items()):
         try:
             r = g('/theorems/%s/decompositions' % tid)
-            kids = (r.get('decompositions') or [{}])[0].get('children', [])
         except Exception:
             continue
+        kids = []
+        for d in r.get('decompositions') or []:
+            kk = [c for c in (d.get('children') or []) if c.get('theorem_name')]
+            if len(kk) > len(kids):
+                kids = kk
         for x in kids:
             nm = x.get('theorem_name') or ''
             m = re.search(r'_k(\d+[a-z]?)$', nm)
             if m and x.get('theorem_id'):
                 st[m.group(1)] = x.get('status')
+                ids[m.group(1)] = x['theorem_id']
     return st
 
 
@@ -84,6 +94,12 @@ def main():
 
     st_map = chunk_statuses(links, ids)
     log('link decomposition 覆盖到 %d 个 chunk' % len(st_map))
+    # 回写 ids：分解树是权威来源，publish-jobs 只是补充
+    try:
+        json.dump(ids, open(IDS, 'w'), indent=1, sort_keys=True)
+        log('ids 回写 %d 条' % len(ids))
+    except Exception as e:
+        log('ids 回写失败: %r' % repr(e)[:100])
     latest, fails = submission_stats()
     mine = set(ids.values())
     inflight = set(t for t, s in latest.items() if s == 'PENDING' and t in mine)
