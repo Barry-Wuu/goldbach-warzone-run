@@ -39,6 +39,12 @@ jobs:
           python p2m_sweep.py --sketch-only
           python p2m_dispatch.py --cap 16 --max "${MAX_CHUNKS:-12}" --github-output
 
+      - name: Parent reduction
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_parent_proof.py --parents-file parent_tids_grp17.json --submit || true
+
       - name: Commit refreshed registry
         run: |
           git config user.name  'prove2me-bot'
