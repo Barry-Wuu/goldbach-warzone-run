@@ -737,7 +737,7 @@ link 分解树 + 区块索引 + publish-jobs。
 | link 节点 | 80/80 已建（s01b..s80b），0 已证 |
 | 区块索引 | 2000 区间全部有节点（0 已证） |
 | 流水线 | `sweep-grp04.yml` 已上线（run 50341518821），首轮派出 12 个 chunk job |
-| 证明 | 首批 chunk 已出现 ACCEPTED（k0001b/k0002b 等），b 变体全链路打通 |
+| 证明 | 本地 + CI 双线推进，chunk 已证 67+/2000，link 已证 2/80（s01b、s02b）；本地 6 个自建 chunk 全部 ACCEPTED |
 | 收官路径 | chunk 证满 → link 归约 sketch → 父归约（`--force` 重试）→ 父 Proved 即收口 |
 ## 本地顶班：CI 慢的时候本地直接证（2026-12-19）
 
