@@ -24,7 +24,7 @@ env:
   P2M_PLAN_FILE: chunk_plan_grp19.json
   P2M_LINKS_FILE: grp19_open_links.json
   P2M_CLAIMS_FILE: local_claims_grp19.json
-  P2M_GUARD_LINKS: grp19_all_links.json
+  P2M_ZONE_COUNT: '400'
   P2M_BLOCK_INDEX: block_index_grp19.json
 
 jobs:
