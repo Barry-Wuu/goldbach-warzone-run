@@ -369,6 +369,34 @@
    "sha256": "35b7ef1e44004083352d4a3b2e89ece24c14dcec443efd2ec91524d48150b43b"
   },
   {
+   "bytes": 6047,
+   "defs": [
+    {
+     "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
+     "module": "Definitions.Def_GoldbachSieve",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": "6f63d2bc8e57d86443e1398823f6083d820f32cea3f7feba70722488486157c2",
+     "vendored_path": "Definitions/Def_GoldbachSieve.lean"
+    },
+    {
+     "module": "Mathlib",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": null
+    }
+   ],
+   "imports": [],
+   "path": "p2m_export_lucas.py",
+   "rests_on": [],
+   "role": "generator",
+   "sha256": "ccc0e66b3269d78c4c558b7d105ae07ab9ede1c72eec7a097daac751569b7282"
+  },
+  {
    "bytes": 3571,
    "defs": [
     {
@@ -1104,7 +1132,7 @@
    "sha256": "b4f8c601d7c1078f77127281961545344163577edffc48089f8a4bb7de42b0a0"
   }
  ],
- "generated_at": "2026-12-18T02:10:46Z",
+ "generated_at": "2026-12-18T02:30:49Z",
  "platform": {
   "api_base": "https://prove2.me/api/v1",
   "file_size_limit_bytes": 1048576,
