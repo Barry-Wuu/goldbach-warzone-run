@@ -62,6 +62,12 @@ D:/B++/Py313/python.exe D:/B++/WorkBuddy/ci_repo/warzone.py <B0> --label s52
 | s41 | 52900000–52900499 | ✅ Proved |
 | s48 | 52903500–52903999 | ✅ Proved |
 | s51 | 52905000–52905499 | ✅ Proved |
+
+### grp23（52880000–52919999，80 个战区）
+
+✅ **全部完成（2026-12-18 10:47 CST）**：80/80 个 link Proved，父节点
+`Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp23` 已变 Proved。
+805 个 chunk（k1226–k2035）全部由 CI + 多 agent 本地并行跑完；sketch 全部 SKETCH_ACCEPTED。
 | **grp17** | **52640000–52679999（80 link × 25 chunk = 2000 chunk）** | **✅ Proved（943/943 chunk、80/80 link、父节点 grp17 也 Proved）** |
 
 ---
