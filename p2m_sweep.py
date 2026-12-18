@@ -387,7 +387,8 @@ def main():
         links = json.load(open(LINKS))
     except Exception:
         links = {}
-    if links and not a.no_sketch:
+    # 战区已收官（父节点 Proved）时不做任何证明动作：既不派 chunk，也不补 sketch。
+    if links and not a.no_sketch and not getattr(a, 'no_dispatch', False):
         try:
             sketch_missing(links, ids)
         except Exception as e:
