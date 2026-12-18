@@ -128,6 +128,21 @@ def main():
         % (len(inflight), sum(1 for s in latest.values() if s == 'PENDING')))
 
     # 没被 decomposition 覆盖到的 chunk，单独查一次状态（通常很少）
+    # 复用 sweep 阶段算好的状态表：同一轮里不必把 2000 个 chunk 状态查两遍
+    # （实测每遍 ~200s，是 sweep 步骤耗时的最大头）
+    sfile = os.environ.get('P2M_STATUS_FILE', '').strip()
+    if sfile and os.path.exists(sfile):
+        try:
+            pre = json.load(open(sfile))
+            add = 0
+            for k, s in pre.items():
+                if s and k not in st_map:
+                    st_map[k] = s
+                    add += 1
+            log('复用 sweep 状态表 %d 条（表内共 %d 条）' % (add, len(pre)))
+        except Exception as e:
+            log('状态表复用失败: %r' % repr(e)[:120])
+
     # 已证缓存：已 Proved 的 chunk 不必每次重查（400 次请求要一分钟多，
     # 而字典序取样会漏掉新建的 chunk —— 必须按缓存增量查）。
     cache_path = os.path.join(WD, os.environ.get('P2M_PROVED_CACHE',
@@ -137,6 +152,10 @@ def main():
         cache = json.load(open(cache_path))
     except Exception:
         cache = {}
+    # 本轮已知 Proved 的 chunk 直接入缓存，下轮就不必再查它
+    for k, s in list(st_map.items()):
+        if s == 'Proved':
+            cache[k] = True
     missing = [k for k in ids if k not in st_map and k not in cache]
     if missing:
         from concurrent.futures import ThreadPoolExecutor
