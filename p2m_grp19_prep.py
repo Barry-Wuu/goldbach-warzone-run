@@ -40,6 +40,9 @@ NCHUNK = 25
 PREFIX = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
 PREAMBLE = 'import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Parity'
 TAGS = ["computational-number-theory", "goldbach", "richstein", "sieve"]
+# 平台对 submit-problem 的速率敏感：批量提交要留间隔，否则会被当场拒收
+BATCH_PAUSE = float(os.environ.get('P2M_BATCH_PAUSE', '4'))
+RETRY_BACKOFF = float(os.environ.get('P2M_RETRY_BACKOFF', '20'))
 
 
 def log(*a):
@@ -210,12 +213,28 @@ def main():
                           % (label, PART, GRP),
                 'tags': TAGS,
             })
+        # 批量提交要节流：平台会因提交速率过高当场拒收（名字被占住却没建出节点，
+        # 之后只能报 "already exists"）。每批之间留出间隔，并逐批记录 errors。
         try:
             r = post('/submit-problem', {'problems': problems})
-            log('submit-problem %s -> %s jobs' % (label, len(r.get('jobs', []) or [])))
-            created += len(problems)
+            jobs = r.get('jobs', []) or []
+            errs = r.get('errors', []) or []
+            log('submit-problem %s -> %d jobs, %d errors' % (label, len(jobs), len(errs)))
+            for e in errs[:3]:
+                log('    err: %s' % str(e)[:160])
+            created += len(jobs)
+            skipped['submit_rejected'] = skipped.get('submit_rejected', 0) + len(errs)
+            if errs:
+                # 拒收的条目名字可能已被占住；退避后重试一次，仍不行就走 b 变体
+                time.sleep(RETRY_BACKOFF)
+                r2 = post('/submit-problem', {'problems': problems})
+                j2 = r2.get('jobs', []) or []
+                log('  retry %s -> %d jobs, %d errors' % (label, len(j2), len(r2.get('errors', []) or [])))
+                created += len(j2)
+            time.sleep(BATCH_PAUSE)
         except Exception as e:
             log('submit-problem %s FAILED: %r' % (label, e))
+            time.sleep(BATCH_PAUSE)
 
     for label in sorted(links, key=lambda s: int(s[1:])):
         s = int(label[1:])
