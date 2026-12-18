@@ -127,6 +127,8 @@ def main():
             links_known[lab] = rec['tid']
     except Exception:
         pass
+    if STAGE == 'chunks':
+        links_known = {('s%02d' % s): None for s in range(1, NLINK + 1)}
     missing_links = [s for s in range(1, NLINK + 1) if 's%02d' % s not in links_known]
     log('link：已知 %d，缺 %d（%s）' % (len(links_known), len(missing_links),
                                      ['s%02d' % s for s in missing_links]))
