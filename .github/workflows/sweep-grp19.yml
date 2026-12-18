@@ -12,7 +12,9 @@ on:
 
 concurrency:
   group: sweep-grp19
-  cancel-in-progress: true
+  # 关掉 cancel-in-progress：续跑派发的下一轮会等本轮跑完，
+  # 否则旧 run 尾部被取消，状态显示 cancelled 容易被误判成失败。
+  cancel-in-progress: false
 
 env:
   P2M_GRP: grp19
