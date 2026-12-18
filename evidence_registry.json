@@ -1,32 +1,46 @@
 {
-  "artifacts": {
-    "p2m_sol_chunk_52677360.lean": {
-      "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_k1869",
-      "theorem_id": "fe8ecc55-d099-5d56-a9f0-51a4ec388a78",
-      "submission_id": "89e89363-707e-42cd-a1fb-fd7595b70100",
-      "status": "ACCEPTED",
-      "note": "grp17 唯一卡点 k1869，blocks 52677360-52677379；直接证书（20 段 decide+kernel），ext3 模板"
-    },
-    "p2m_parent_grp17.lean": {
-      "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17",
-      "theorem_id": "390b5df4-765f-5de4-ace9-4b009ecd28f6",
-      "submission_id": "a0476369-587c-4350-b889-a21e29e19854",
-      "status": "ACCEPTED",
-      "note": "grp17 父节点归约证明（80 个 link 的平衡二叉 case split）"
-    },
-    "p2m_sol_chunk_52662080.lean": {
-      "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_k1105",
-      "theorem_id": "9f861078-b6f0-568b-b99b-29e619799017",
-      "submission_id": "5e3ba924-1939-4a51-a50f-ad9e425f5ea0",
-      "status": "ACCEPTED",
-      "note": "blocks 52662080-52662099；本地文件是当前生成器(ext3)重出，平台留存的是 ext2 版，故字节不同"
-    },
-    "p2m_parent_31e4d07c-de0f-585b-8b79-006d762e1b7d.lean": {
-      "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp21",
-      "theorem_id": "31e4d07c-de0f-585b-8b79-006d762e1b7d",
-      "submission_id": "2e2dd389-be28-4248-9d6e-df7d5ad22017",
-      "status": "ACCEPTED",
-      "note": "grp21 父节点。平台上这份 ACCEPTED 由 Nickrobbins95 提交；我们的生成器产出与之逐字节一致 —— 归约证明是规范化算法，独立实现收敛到同一份字节"
-    }
+ "artifacts": {
+  "p2m_sol_chunk_52677360.lean": {
+   "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_k1869",
+   "theorem_id": "fe8ecc55-d099-5d56-a9f0-51a4ec388a78",
+   "submission_id": "89e89363-707e-42cd-a1fb-fd7595b70100",
+   "status": "ACCEPTED",
+   "note": "grp17 唯一卡点 k1869，blocks 52677360-52677379；直接证书（20 段 decide+kernel），ext3 模板"
+  },
+  "p2m_parent_grp17.lean": {
+   "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17",
+   "theorem_id": "390b5df4-765f-5de4-ace9-4b009ecd28f6",
+   "submission_id": "a0476369-587c-4350-b889-a21e29e19854",
+   "status": "ACCEPTED",
+   "note": "grp17 父节点归约证明（80 个 link 的平衡二叉 case split）"
+  },
+  "p2m_sol_chunk_52662080.lean": {
+   "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_k1105",
+   "theorem_id": "9f861078-b6f0-568b-b99b-29e619799017",
+   "submission_id": "5e3ba924-1939-4a51-a50f-ad9e425f5ea0",
+   "status": "ACCEPTED",
+   "note": "blocks 52662080-52662099；本地文件是当前生成器(ext3)重出，平台留存的是 ext2 版，故字节不同"
+  },
+  "p2m_parent_31e4d07c-de0f-585b-8b79-006d762e1b7d.lean": {
+   "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp21",
+   "theorem_id": "31e4d07c-de0f-585b-8b79-006d762e1b7d",
+   "submission_id": "2e2dd389-be28-4248-9d6e-df7d5ad22017",
+   "status": "ACCEPTED",
+   "note": "grp21 父节点。平台上这份 ACCEPTED 由 Nickrobbins95 提交；我们的生成器产出与之逐字节一致 —— 归约证明是规范化算法，独立实现收敛到同一份字节"
+  },
+  "p2m_parent_grp19.lean": {
+   "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp19",
+   "theorem_id": "6277cb0c-0c37-5898-b96d-02df75630de3",
+   "submission_id": "f7dea710-bf9d-4468-a0c2-d266dfb3f2b3",
+   "status": "Proved",
+   "note": "grp19 part_3 父节点归约证明（80 link × 25 chunk = 2000 chunk 全 Proved 的平衡二叉 case split）；blocks 52720000-52759999"
+  },
+  "p2m_parent_grp20.lean": {
+   "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp20",
+   "theorem_id": "5ea6b375-155a-5f69-93fe-50160e835a10",
+   "submission_id": "e0e6e55e-8ac8-44fb-810d-276eed606dbf",
+   "status": "Proved",
+   "note": "grp20 part_3 父节点归约证明（80 link × 25 chunk = 2000 chunk 全 Proved 的平衡二叉 case split）；blocks 52760000-52799999"
   }
+ }
 }
