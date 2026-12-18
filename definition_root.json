@@ -1,0 +1,12 @@
+{
+  "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
+  "definition_name": "GoldbachSieve",
+  "definition_title": "Finite prime sieve survivors and small-prime sum coverage",
+  "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+  "sha256": "6f63d2bc8e57d86443e1398823f6083d820f32cea3f7feba70722488486157c2",
+  "bytes": 753,
+  "visibility": "public",
+  "source": "J. Richstein, Verifying the Goldbach conjecture up to 4·10^14, Math. Comp. 70 (2001), 1745–1749; abstract p. 1745 reports segmented sieving and maximal smaller prime 5569. https://doi.org/10.1090/S0025-5718-00-01290-4 . The finite-set interface and width 10^6 are this formalization's choices, not a transcription of the original program or recovered certificates.",
+  "vendored_path": "Definitions/Def_GoldbachSieve.lean",
+  "note": "平台公开的定义根（GET /definitions/<id>），逐字节 vendored；证据清单 defs 数组据此计算哈希"
+}
