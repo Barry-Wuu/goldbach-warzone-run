@@ -110,15 +110,19 @@ STMT = """(b : Nat) (hb : b < 400000001)
     (hlo : %d <= b) (hhi : b < %d) :
     forall (n : Nat), Membership.mem ((Finset.Icc (max 4 (b * 1000000))
       (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1))).filter (fun n => Even n)) n ->
-      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\
+      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\\
         exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)
-          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\
+          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\
         n = p + q""" % (B0, B0 + NB)
 out.append('theorem solution %s := by' % STMT)
 out.append('  exact RSFrame.block_of_cov %d %d RSData.cov b hb hlo hhi' % (B0, B0 + NB))
 out.append('')
 
-body = framework + '\n' + '\n'.join(out)
+body = framework + chr(10) + chr(10).join(out)
+# 自检：命题里的 /\ 必须是「反斜杠 + 换行」，
+# 否则 Python 里 '\' + 换行 会被当成续行，Lean 命题会被拼成一行而 CE。
+assert 'Nat.Prime) p /' + chr(92) + chr(10) in body, 'statement /\\ broken'
+assert '20000000) q /' + chr(92) + chr(10) in body, 'statement /\\ broken'
 path = WD + 'p2m_sol_chunk_%d.lean' % B0
 open(path, 'w', encoding='utf-8').write(body)
 nb = len(body.encode('utf-8'))
