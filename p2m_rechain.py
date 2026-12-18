@@ -39,11 +39,12 @@ def remaining_chunks():
         pass
     if not ids:
         return 0
-    # 区块索引：已证区块不再计数
-    proved = {}
+    # 区块索引（按区间标题检索建立）：已证区块不再计数。
+    # 索引里同一区间可能有多个平行节点（v2 变体等），任一 Proved 即算已证。
+    bidx = {}
     try:
-        import p2m_block_guard as BG
-        _idx, proved = BG.load_index(os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
+        import p2m_block_search as BS
+        bidx = BS.load(os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
     except Exception as e:
         log('block index unavailable: %r' % (e,))
     from concurrent.futures import ThreadPoolExecutor
@@ -65,9 +66,9 @@ def remaining_chunks():
             except ValueError:
                 continue
             blo = base + (n - 1) * chunk
-            if proved:
-                import p2m_block_guard as BG2
-                covered, _cname = BG2.covered_by_proved(proved, blo, blo + chunk)
+            if bidx:
+                import p2m_block_search as BS2
+                covered, _cname = BS2.covered_by_proved(bidx, blo, chunk)
                 if covered:
                     continue
             opens += 1
