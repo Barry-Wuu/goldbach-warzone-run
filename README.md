@@ -674,3 +674,21 @@ grp16 此前已经有对方的一版 SKETCH_ACCEPTED。
 新战区要先建齐 link 节点（此时树是空的），再走 `--links-file` 兜底提交父归约 —— 
 此时树被建出来，父节点也一并置 Proved。
 `p2m_parent_proof.py` 因此加了 `--force`：树上已有 link 但没全证时也允许提交。
+### 坑 5：父归约被 SKETCH_ACCEPTED ≠ 父节点变 Proved
+
+同一份父归约（80 link 的平衡二叉 case split），在三个战区上的结果并不一样：
+
+| 战区 | 提交时 link 已证数 | 父归约裁决 | 父节点状态 |
+|---|---|---|---|
+| grp03 | 52/80 | SKETCH_ACCEPTED | **Proved** |
+| grp16 | 42/80 | SKETCH_ACCEPTED（对方 + 我们 --force 补交两次） | Open |
+| grp04 | 0/80 | SKETCH_ACCEPTED | Open |
+
+三者都拿到了 SKETCH_ACCEPTED，分解树也都挂上了 80 个 link，
+但只有 link 已证比例够高的 grp03 把父节点置成了 Proved。
+所以「父 Proved = 战区收官」这条规则要生效，**得先把绝大多数 link 证出来**，
+光靠「建齐 link + 交一版父归约」是收不了口的。
+
+顺带的副作用也是收获：grp04 因此第一次有了 80 个 link 节点（b 变体），
+分解树也建起来了（dec1 children=81 named=80），战区从「link 层为空」变成「骨架已立」；
+同理，grp16 补交父归约后树也更完整了。
