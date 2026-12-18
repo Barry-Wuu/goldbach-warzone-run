@@ -228,7 +228,8 @@ def sketch_missing(links, ids):
     """
     done = {}
     for label, tid in sorted(links.items()):
-        s = int(label[1:])
+        # 标签可能是 's05'，也可能是 b 变体 's05b'
+        s = int(re.sub(r'[^0-9]', '', label))
         try:
             node = g('/theorems/' + tid)
         except Exception:
@@ -370,9 +371,19 @@ def main():
                     log('tree cross-check: parent=%s links=%d chunk %d/%d'
                         % (tr['parent_status'], tr['links_total'],
                            tr['chunks_proved'], tr['chunks_total']))
+                    # 收官判据：**父 Proved 且 80 个 link 全部 Proved**。
+                    # 只看父节点会被平台骗：父归约即使 link 还没证，也可能被
+                    # 判成 SKETCH_ACCEPTED（分解结构完整即算证），此时战区还差
+                    # 大把 chunk，不能停派工（2026-12-18 grp03 实测）。
                     if tr['parent_status'] == 'Proved':
-                        log('父节点已 Proved —— 战区已收官，停止派工')
-                        a.no_dispatch = True
+                        links_total = tr.get('links_total') or 0
+                        links_proved = (tr.get('link_states') or {}).get('Proved', 0)
+                        if links_total >= 80 and links_proved >= links_total:
+                            log('父节点已 Proved 且 80 个 link 全 Proved —— 战区收官，停止派工')
+                            a.no_dispatch = True
+                        else:
+                            log('父节点 Proved，但 link 仅 %d/%d 已证 —— 战区未完，继续派工'
+                                % (links_proved, links_total))
             except Exception as e:
                 log('tree cross-check skipped: %r' % repr(e)[:120])
         except Exception as e:
