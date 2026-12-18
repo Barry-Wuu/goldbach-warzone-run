@@ -50,7 +50,7 @@ def children(tid):
         nm = c.get('theorem_name') or ''
         m = re.search(r'_s(\d+)([a-z]?)$', nm)
         out.append({'name': nm, 'tid': c['theorem_id'], 'status': c.get('status'),
-                    'ord': int(m.group(1)) if m else c.get('ordinal')})
+                    'ord': int(m.group(1)) if m else (c.get('ordinal') or 0)})
     out.sort(key=lambda x: x['ord'])
     return out
 
