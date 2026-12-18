@@ -118,35 +118,85 @@ def link_children(tid):
     return best
 
 
-def sketch_missing(links, ids):
-    """给「25 个 chunk 全部 Proved、且 sketch 未被接受」的 link 交 sketch。
+def prefix():
+    return 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
 
-    关键：必须等 chunk Proved 之后再交。
-    提前交（节点刚建好就交）会让 sketch import 到尚不存在的 Theorems 模块，
-    平台必然判 FAILED，白白消耗验证额度。
+
+def expected_chunks(label, tid, ids):
+    """link 的 25 个 chunk。
+
+    优先用分解树（link 交过 sketch 后才有）；分解树为空时按命名规律合成 ——
+    首批建 link 时还没交过 sketch，分解树是空的，靠合成才能继续。
+    plain 名字若被平台预留却从未发布（发布期磁盘满那次事故的残留），
+    就改用同块的 b 变体节点。
+    """
+    s = int(label[1:])
+    first = 1 + (s - 1) * 25
+    out = []
+    for c in link_children(tid):
+        nm = c.get('theorem_name') or ''
+        m = re.search(r'_k(\d+[a-z]?)$', nm)
+        if m:
+            out.append({'name': nm, 'k': m.group(1), 'status': c.get('status'),
+                        'tid': c.get('theorem_id')})
+    if len(out) != 25:
+        out = []
+        for i in range(25):
+            k = first + i
+            for cand in (str(k), str(k) + 'b'):
+                if cand in ids:
+                    out.append({'name': prefix() + 'k' + cand, 'k': cand,
+                                'status': None, 'tid': ids.get(cand)})
+                    break
+    return out
+
+
+def proved_cache():
+    p = os.path.join(WD, os.environ.get('P2M_PROVED_CACHE', 'proved_cache_%s.json' % GRP))
+    try:
+        return json.load(open(p))
+    except Exception:
+        return {}
+
+
+def chunk_status(items):
+    """取 chunk 状态：先查已证缓存，缺的并发问平台。"""
+    cache = proved_cache()
+    st = {}
+    todo = []
+    for it in items:
+        k = it['k']
+        if it.get('status'):
+            st[k] = it['status']
+        elif k in cache:
+            st[k] = 'Proved'
+        else:
+            todo.append(it)
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+        def q(it):
+            try:
+                return it['k'], g('/theorems/' + it['tid']).get('status')
+            except Exception:
+                return it['k'], None
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            for k, s in ex.map(q, todo):
+                st[k] = s
+    return st
+
+
+def sketch_missing(links, ids):
+    """给「25 个 chunk 全部 Proved、且 sketch 未被接受/在飞」的 link 交 sketch。
+
+    跳过规则：
+      * link 已证            -> 跳过
+      * chunk 未全部 Proved  -> 跳过（等）
+      * sketch 已 ACCEPTED/SKETCH_ACCEPTED -> 跳过
+      * sketch 在飞 PENDING  -> 跳过（不重复投）
     """
     done = {}
     for label, tid in sorted(links.items()):
         s = int(label[1:])
-        kids = link_children(tid)
-        if not kids:
-            continue
-        if not all(k.get('status') == 'Proved' for k in kids):
-            done[label] = 'waiting_chunks'
-            continue
-        keys = []
-        names = []
-        for k in kids:
-            nm = k.get('theorem_name') or ''
-            m = re.search(r'_k(\d+[a-z]?)$', nm)
-            if not m:
-                keys = []
-                break
-            keys.append(m.group(1))
-            names.append(nm)
-        if len(keys) != 25:
-            done[label] = 'children=%d' % len(keys)
-            continue
         try:
             node = g('/theorems/' + tid)
         except Exception:
@@ -164,11 +214,19 @@ def sketch_missing(links, ids):
         if any(x.get('status') == 'PENDING' for x in subs):
             done[label] = 'pending'
             continue
+        items = expected_chunks(label, tid, ids)
+        if len(items) != 25:
+            done[label] = 'children=%d' % len(items)
+            continue
+        sts = chunk_status(items)
+        if not all(sts.get(it['k']) == 'Proved' for it in items):
+            done[label] = 'waiting_chunks'
+            continue
         b0 = GRPBASE + (s - 1) * 500
         sketch = os.path.join(WD, 'p2m_sketch_%s_%s.lean' % (GRP, label))
         L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
-        for nm in names:
-            L.append('import Theorems.Thm_' + nm.replace('.', '_'))
+        for it in items:
+            L.append('import Theorems.Thm_' + it['name'].replace('.', '_'))
         L += ['', 'set_option maxRecDepth 200000',
               'theorem solution (b : Nat) (hb : b < 400000001)',
               '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + 25 * CHUNK),
@@ -182,7 +240,7 @@ def sketch_missing(links, ids):
         for i in range(25):
             bound = b0 + (i + 1) * CHUNK
             call = ('exact Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_'
-                    + keys[i] + ' b hb (by omega) ')
+                    % (PART, GRP) + items[i]['k'] + ' b hb (by omega) ')
             if i < 24:
                 L.append(ind + 'by_cases hk%d : b < %d' % (i, bound))
                 L.append(ind + '· ' + call + 'hk%d' % i)
