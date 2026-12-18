@@ -72,6 +72,8 @@ def main():
     ap.add_argument('--cap', type=int, default=10, help='平台在飞上限（本次最多再投多少）')
     ap.add_argument('--max', type=int, default=20)
     ap.add_argument('--no-claim', action='store_true')
+    ap.add_argument('--github-output', action='store_true',
+                    help='把 matrix 写进 $GITHUB_OUTPUT（动态矩阵用）')
     a = ap.parse_args()
 
     ids = json.load(open(IDS)) if os.path.exists(IDS) else {}
@@ -149,6 +151,15 @@ def main():
     except Exception as e:
         log('认领表写入失败: %s' % repr(e)[:100])
     print(json.dumps(todo))
+    # 动态矩阵：直接写 $GITHUB_OUTPUT，避免 shell 里嵌套引号被吃掉
+    if a.github_output:
+        gout = os.environ.get('GITHUB_OUTPUT')
+        if not gout:
+            log('GITHUB_OUTPUT 未设置，跳过矩阵输出')
+        else:
+            with open(gout, 'a', encoding='utf-8') as f:
+                f.write('matrix=' + json.dumps(todo, separators=(',', ':')) + chr(10))
+            log('已写矩阵到 %s（%d 项）' % (gout, len(todo)))
 
 
 if __name__ == '__main__':
