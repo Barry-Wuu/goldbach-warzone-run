@@ -132,6 +132,19 @@ def main():
     log('todo=%d（在飞 %d，本轮额度 %d）' % (len(todo), len(inflight), room))
     json.dump({'matrix': todo, 'plan': {t['key']: {'tid': t['tid'], 'b0': t['b0']} for t in todo}},
               open(OUT, 'w'), indent=1)
+    # 把本次待办并入认领表（union），别的 worker 会据此避让
+    try:
+        cpath = os.path.join(WD, 'local_claims_grp17.json')
+        cur = {}
+        if os.path.exists(cpath):
+            cur = json.load(open(cpath))
+        now = time.time()
+        cur = {k: v for k, v in cur.items() if now - float(v.get('at', 0)) < 1800}
+        for t in todo:
+            cur.setdefault(t['key'], {'b0': t['b0'], 'at': now, 'by': 'ci'})
+        json.dump(cur, open(cpath, 'w'), indent=1)
+    except Exception as e:
+        log('认领表写入失败: %s' % repr(e)[:100])
     print(json.dumps(todo))
 
 
