@@ -1,0 +1,140 @@
+name: sweep-grp03
+
+on:
+  schedule:
+    - cron: '*/7 * * * *'
+  workflow_dispatch:
+    inputs:
+      max_chunks:
+        description: 'max chunks per sweep'
+        required: false
+        default: '12'
+
+concurrency:
+  group: sweep-grp03
+  # 关掉 cancel-in-progress：续跑派发的下一轮会等本轮跑完，
+  # 否则旧 run 尾部被取消，状态显示 cancelled 容易被误判成失败。
+  cancel-in-progress: false
+
+env:
+  P2M_GRP: grp03
+  P2M_PART: part_3
+  P2M_GRPBASE: '52080000'
+  P2M_IDS_FILE: all_grp03_ids.json
+  P2M_PLAN_FILE: chunk_plan_grp03.json
+  P2M_LINKS_FILE: grp03_open_links.json
+  P2M_CLAIMS_FILE: local_claims_grp03.json
+  P2M_ZONE_COUNT: '2000'
+  P2M_BLOCK_INDEX: block_index_grp03.json
+  P2M_BUSY_WORKFLOW: sweep-grp03.yml
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      matrix: ${{ steps.s.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy
+
+      - id: s
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAX_CHUNKS: ${{ inputs.max_chunks }}
+        run: |
+          python p2m_sweep.py --sketch-only --parent-tid 5c2dee28-e9e4-5bb8-9e56-02fa764316bb
+          python p2m_dispatch.py --cap 16 --max "${MAX_CHUNKS:-12}" --github-output
+
+      - name: Parent reduction
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_parent_proof.py --parents-file parent_tids_grp03.json --links-file grp03_link_nodes.json --submit || true
+
+      - name: Commit refreshed registry
+        run: |
+          git config user.name  'prove2me-bot'
+          git config user.email 'bot@prove2me.local'
+          git add all_grp03_ids.json chunk_plan_grp03.json grp03_open_links.json plan_run.json local_claims_grp03.json block_index_grp03.json || true
+          git diff --staged --quiet || (git commit -m 'sweep: refresh grp03 chunk registry' && (git push || echo 'push failed (non-fatal)'))
+
+  chunk:
+    needs: sweep
+    if: ${{ needs.sweep.outputs.matrix != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy
+
+      - name: Close chunk ${{ matrix.key }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_TID: ${{ matrix.tid }}
+          P2M_B0: ${{ matrix.b0 }}
+          P2M_PLAN: chunk_plan_grp03.json
+          P2M_NOWAIT: '1'
+          P2M_WAIT_SEC: '90'
+          P2M_GUARD_LINKS: grp03_open_links.json
+          P2M_BLOCK_INDEX: block_index_grp03.json
+        run: |
+          python p2m_chunk_pipeline_fast.py "${{ matrix.key }}"
+
+      - name: Upload state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-${{ matrix.key }}
+          path: state/
+          if-no-files-found: ignore
+
+  # 自续跑：GitHub 的 cron 在本仓库从未触发过（事件数 0），
+  # 改由上一轮结束后自行派发下一轮，形成闭环。
+  # 只有「仍有未证 chunk」才续跑；战区清空后自然停止。
+  rechain:
+    needs: [sweep, chunk]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy
+
+      - name: Chain next round
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          P2M_WORKFLOW: sweep-grp03.yml
+        run: |
+          python p2m_rechain.py || true
