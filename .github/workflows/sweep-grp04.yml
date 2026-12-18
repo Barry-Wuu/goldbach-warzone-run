@@ -41,7 +41,25 @@ jobs:
     outputs:
       matrix: ${{ steps.s.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      # 自己 clone 而不是用 actions/checkout：checkout 偶尔会瞬时失败
+      # （2026-12-19 20:00 连续两轮在 checkout 步骤挂掉，直接把自续跑链打断）。
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
 
       - uses: actions/setup-python@v5
         with:
@@ -134,7 +152,24 @@ jobs:
       contents: write
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      # 同 sweep 步骤：checkout 要能重试，否则一次瞬时失败就断链
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
 
       - uses: actions/setup-python@v5
         with:
