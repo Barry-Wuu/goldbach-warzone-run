@@ -221,3 +221,50 @@ def survivors (lo hi cutoff : ℕ) : Finset ℕ :=
 工作量评估：**单个 chunk 是"半天量级的改写 + 一次核验"；400 个 chunk 的批量搬运
 不现实**（净室编译是逐模块的）。真正划算的做法是第 4 节的"搬数据"：
 把 Pocklington 记录与覆盖掩码交给对方，用他们自己的 `Nat.Prime` 框架重做检查。
+
+---
+
+## 7. goldbach.tech 在 4×10^14 以下到底做了什么：答案是「什么都没做」
+
+这是本次调研最关键的一条，四条独立证据：
+
+1. **RFC1 原文把整段扣除**：「$4\le n\le C$」由 Oliveira e Silva–Herzog–Pardi 的已发表计算覆盖，
+   「数学论证可引用该结果」；首轮范围写的是「$4\le n<X(5)$。**扣除文献覆盖后**只涉及编号 75 至 99 的
+   25 带，第 75 带只取后段」——即 $[4, C]$ 被**整段从 Lean 工作里扣掉**。
+2. **冻结任务目录里没有这一段**：`research/gaps.json`（1,222 条任务）出现的数值下界只有
+   $4\cdot10^{18}$（31 处）、$7\cdot10^{43}$、$10^8$、$10^{44}$；
+   **$10^{14}$ 出现 0 次**。
+3. **他们唯一的有限证书程序从 $C$ 起步**：`research/checkpoint/verify_rfc1_batch2.py` 的首点是
+   $C+2 = 211 + 3999999999999999791$，$C = 4\cdot10^{18}$。
+4. **带「小范围」字样的文件量级极小**：`lean/Archive/Goldbach/FiniteRough58To316` 与
+   `FiniteRough229To1303` 是 $\Omega$ 上界辅助引理，区间只有几百到一千。
+
+**结论：在 $[4, 4\times10^{14}]$ 这一段，Prove2Me 的分块证书是唯一的机验产物；
+goldbach.tech 只有一句文献引用。** 两边在低区**不是重复劳动**，
+而是「一方全量机验、一方引用文献」——分工是互补的。
+
+## 8. 但框架已经对上了：他们的有限证书机器和我们一一对应
+
+| 组件 | goldbach.tech | 我们 |
+| --- | --- | --- |
+| 覆盖引理 | `FiniteWitnessTranslateBitset`：$D \subseteq P.\mathrm{biUnion}(\mathrm{fun}\ p \Rightarrow Q.\mathrm{image}(\mathrm{fun}\ q \Rightarrow p+q)) \Rightarrow \forall n \in D,\ \exists p q,\ \mathrm{Prime}\ p \wedge \mathrm{Prime}\ q \wedge p+q=n$ | 覆盖游走（同一语义） |
+| 例外处理 | `FiniteExceptionWitnessCover`：二阶矩 $< b^2$ ⇒ 全覆盖 | 余量交给下一组 |
+| 位打包 | `Archive/…/FiniteRough58To316`（1.25 MB）：位切片分层轮 + 全加器合并 | 39+19 bit 紧凑布局 + 内核回放 |
+| 素性证书 | `LUCAS[n] = (见证底数, n−1 的全部不同素因子)` | Pocklington 记录 `(a, F, R, ps, fr)` |
+
+**搬运因此不是「把 Lean 文件塞过去」，而是「把数据喂进他们已经写好的框架」。**
+
+## 9. 我们已经把载荷翻译成他们的 schema：`p2m_export_lucas.py`
+
+我们的 Pocklington 记录满足 $q-1 = F \cdot R$，$F = (\prod f_i^{e_i})\cdot fr$（$fr$ 为素数），
+$F > \sqrt q$；他们的 `LUCAS` 条目要的是「底数 + $q-1$ 的完整素因子分解」。
+导出器把两者对齐（把余因子 $R < 2^{23}$ 试除分解）。
+
+实测（3 个块，10,898 条见证）：
+
+* `fr` 100% 确认为素数；
+* `R` 100% 试除分解成功，**没有一条不完整分解**；
+* 每条记录都满足 $\prod \mathrm{factors} = q-1$ 且 $F > \sqrt q$。
+
+即：**我们的载荷与他们的见证表是同一种东西，1:1 可互译。**
+剩下的只有「换 Mathlib 版本重验 + 改写外壳 + 过他们的 KProof/净室核验」这三步工程活。
