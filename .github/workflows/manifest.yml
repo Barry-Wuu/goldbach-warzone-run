@@ -1,0 +1,46 @@
+name: evidence-manifest
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'p2m_manifest.py'
+      - 'p2m_manifest_check.py'
+      - 'p2m_goldbach_guard.py'
+      - 'evidence_manifest.json'
+      - 'verified_modules.json'
+      - 'evidence_registry.json'
+      - 'p2m_config.json'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Rebuild manifest and trusted module index
+        run: python p2m_manifest.py build
+
+      - name: Self-check
+        run: python p2m_manifest_check.py
+
+      - name: goldbach.tech static-guard portability scan
+        run: python p2m_goldbach_guard.py
+
+      - name: Commit refreshed manifest
+        run: |
+          git config user.name  'prove2me-bot'
+          git config user.email 'bot@prove2me.local'
+          git add evidence_manifest.json verified_modules.json goldbach_guard_report.md || true
+          git diff --staged --quiet || (git commit -m 'manifest: refresh evidence manifest and trusted module index' && (git push || echo 'push failed (non-fatal)'))
