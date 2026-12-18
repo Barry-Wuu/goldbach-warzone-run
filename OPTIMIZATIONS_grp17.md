@@ -250,3 +250,37 @@ def fpool (f : ℕ) : ℕ :=
 自动探测 `F_LIMIT / POOL_MAX / PR_TIER`，并断言 `PR_TIER > POOL_MAX`），
 这类「生成器以为合法、Lean 侧不认」的错现在本地就能拦住 ——
 第一版校验器只查 `fr <= 上限` 且 `fr` 是素数，漏掉了「fr 在池里」这一条。
+### 补充二：emit 阶段的两个「低级但致命」错误（2026-12-18 晚）
+
+第二轮 CE 报的是另一个错：
+
+```
+line 738: failed to synthesize instance of type class
+  HDiv Prop ℕ ?m.136
+```
+
+原因不在 Lean，而在 **emit 脚本里的反斜杠**：命题那几行需要 Lean 的 `/\`，
+Python 源码里必须写成 `'/\\'`（四个字符）。如果只写 `'/\'`，
+Python 会把「反斜杠 + 换行」当成**续行**，于是命题被拼成一行：
+
+```
+exists (p : Nat), ... p /        exists (q : Nat), ... q /        n = p + q := by
+```
+
+`/` 后面没有反斜杠，Lean 就把它当成除法 —— 而左边是 Prop，于是报 `HDiv Prop ℕ`。
+
+两次教训都指向同一件事：**本地校验器必须比生成器更强**。于是：
+
+* `emit_cover20_tight_ext3.py` 在写文件后**断言**命题里的 `/\` 后面确实是
+  「反斜杠 + 换行」，坏掉就直接失败，不会浪费平台额度；
+* `verify_sol.py` 也加了同样的结构自检；
+* `verify_sol.py` 升级为**精确复刻 Lean 的 fOK 语义**（见上一节）。
+
+```bash
+# emit 末尾的自检
+assert 'Nat.Prime) p /' + chr(92) + chr(10) in body, 'statement /\\ broken'
+assert '20000000) q /' + chr(92) + chr(10) in body, 'statement /\\ broken'
+```
+
+第 14 条坑位：**写 Lean 文件的 Python 源码里，反斜杠要数清楚**。
+`'\'` 是两个字符（反斜杠 + 续行），`'\\'` 才是我们要的一个反斜杠。
