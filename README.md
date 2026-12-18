@@ -55,22 +55,6 @@ D:/B++/Py313/python.exe D:/B++/WorkBuddy/ci_repo/warzone.py <B0> --label s52
 实测每 8 分钟出 3–4 个 ACCEPTED。把 CI 并发改成 25 不会更快，只会让 25 个 1MB 文件
 同时砸向平台触发 `ERROR: Verification timed out after 300s`。
 
-## 多会话协作规则（拾荒避撞，必读）
-
-多个 agent 会话会同时攻同一个战区。顺序和避撞规则如下：
-
-1. **顺序永远是：节点 → sketch → 证 chunk。** 父节点在全部子节点 Proved 后自动变
-   Proved，不要手动"prove"父节点。
-2. **先查再建**：建节点 / 交 sketch 前先按全名搜平台、查 decompositions；
-   搜得到节点就复用 tid 不重建，sketch 被人挂过就不重交（`p2m_ensure.py`）。
-3. **在证节点中途被人证完 → 立刻标已证、继续下一项**：`p2m_chunk_pipeline_fast.py`
-   与 `p2m_chunk_pipeline_gen.py` 在轮询验证结果期间每 ~30s 查一次节点状态，
-   一旦发现节点已被其他会话证完，直接把 state 标为 `ACCEPTED
-   (proved by others mid-flight)` 并退出，不再重投、不再干等。
-   重投前的检查（stage 0 与 resubmit 分支）同样生效。
-4. 反过来也一样：自己交出去的 PENDING 如果发现节点已被别人点亮，那条提交作废即可，
-   不用管平台最终判什么。
-
 ## 战区现状
 
 | 战区 | 区块 | 状态 |
@@ -283,3 +267,21 @@ python p2m_export_lucas.py --all             # 所有已有 walk23 的块
 
 这就是「搬数据不搬文件」的具体形态：我们的证书数据可直接喂进他们已写好的
 `FiniteWitnessTranslateBitset` / `FiniteExceptionWitnessCover` 框架。
+
+## 批量建节点的坑（2026-12-18 grp19 事故）
+
+在 @10:03–10:04@ 的 43 秒内连打 @16 批 × 25 个@ `submit-problem`，结果：
+
+* 其中 3 批（s65 / s66 / s67）被平台**当场拒收**，46 个 chunk 节点没建出来；
+* 更麻烦的是：被拒的条目**名字被平台占住了**，之后再提交同一名字只会得到
+  `A theorem with theorem_name "…" already exists` —— 名字占位残留，
+  搜不到、查不到 theorem_id、也重建不了；
+* 只能退到 `kNNNNb` 变体节点顶上（sweep 会自动改 import 变体）。
+
+**这不是磁盘满**：ENOSPC 是 prove2.me 服务器自己的
+`/home/sc5803/Prove2me/lean_server/tmp` 满了，受影响的是 grp23（别的会话战区），
+我们 grp19 的 400 条提交一条 ENOSPC 都没有。
+
+`p2m_grp19_prep.py` 现已加固：每批之间 sleep（`P2M_BATCH_PAUSE`，默认 4s）、
+逐批打印 `errors`、有拒收就退避重试一次（`P2M_RETRY_BACKOFF`），
+并对「已证 link / 节点已存在」一律跳过。**批量建节点请慢一点。**
