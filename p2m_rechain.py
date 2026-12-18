@@ -100,6 +100,15 @@ def dispatch(workflow, inputs=None):
 
 def main():
     wf = os.environ.get('P2M_WORKFLOW', 'sweep-grp19.yml')
+    # 父节点已 Proved 即战区收官：不再续跑，避免空转（用户 2026-12-18 定的规则）
+    ptid = os.environ.get('P2M_PARENT_TID', '').strip()
+    if ptid:
+        try:
+            if g('/theorems/%s' % ptid).get('status') == 'Proved':
+                log('父节点 %s 已 Proved —— 战区收官，不再续跑' % ptid)
+                return 0
+        except Exception as e:
+            log('父节点状态查询失败 %r' % (e,))
     n = remaining_chunks()
     log('remaining chunks: %d' % n)
     st_dir = os.path.join(WD, 'state')
