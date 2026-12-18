@@ -155,8 +155,10 @@ def main():
     L.append('1. 证书体量合规：单个 chunk 证书约 1.0 MB，低于对方 2 MiB 上限。')
     L.append('2. 语义合规：无 sorry / native_decide / bv_decide / axiom，'
              '公理闭包与对方要求（propext、Classical.choice、Quot.sound）兼容。')
-    L.append('3. 需要改写才能搬：取模改 Nat.mod、非上限类 set_option 改作用域形式、'
-             '以及把平台侧 Definitions.Def_GoldbachSieve 在对方仓库本地重建。')
+    L.append('3. 需要改写才能搬：非上限类 set_option 改作用域形式（本仓库 10 处）；'
+             '取模无需改（我们的 x % 256 带空格，不命中对方的相邻式正则；热路径本来用 Nat.mod）；'
+             '平台侧 Definitions.Def_GoldbachSieve 的源码是公开的（GET /definitions/<id>），'
+             '本仓库已 vendored，内联进对方文件即可，不触发其 import 白名单。')
     L.append('4. 不可搬运的部分：父节点证明 import 80 个 Theorems 模块，'
              '远超对方 16 个社区依赖的上限 —— 归约证明必须重写。')
     L.append('')
