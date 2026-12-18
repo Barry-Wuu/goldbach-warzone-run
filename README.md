@@ -739,3 +739,26 @@ link 分解树 + 区块索引 + publish-jobs。
 | 流水线 | `sweep-grp04.yml` 已上线（run 50341518821），首轮派出 12 个 chunk job |
 | 证明 | 首批 chunk 已出现 ACCEPTED（k0001b/k0002b 等），b 变体全链路打通 |
 | 收官路径 | chunk 证满 → link 归约 sketch → 父归约（`--force` 重试）→ 父 Proved 即收口 |
+## 本地顶班：CI 慢的时候本地直接证（2026-12-19）
+
+平台核验是全局瓶颈（同时只消化若干件，单件中位 4.5 分钟），
+GitHub runner 还要排队等启动，于是「CI 慢」的真实体感是：一轮 12 个 chunk 要十几分钟。
+本机（2 核 / 5 GB / 无 Lean）其实能把**证书生成**这一段全跑完：
+
+| 步骤 | 本地实测 |
+|---|---|
+| 20 块证书（p2m_block_cover_fast + pack_tight23） | **3m40s**（2 worker 跑满 2 核） |
+| 生成 ~1MB Lean 解（emit_cover20_tight_ext2） | 0.4s |
+| 本地回放自检（verify_sol.py） | 4.5s |
+| 单 chunk 合计 | **约 3.8 分钟**，≈ 16 chunk/小时 |
+
+于是加两个本地工具，和 CI 流水线同构、互不撞车：
+
+| 文件 | 作用 |
+|---|---|
+| `p2m_local_worker.py` | 本地证明工人：算证书 → 打包 → emit → 回放自检 → POST /verify 提交；每块提交前先查平台有没有在飞的提交（CI 正在跑的不重复做）；状态落在 `local_state_<zone>.json`，中断可续 |
+| `p2m_local_sketch.py` | chunk 证满 25 个时，本地把该 link 的归约 sketch 交上去（复用 `p2m_sweep.sketch_missing`，但不跑 3 分钟的区块索引刷新） |
+
+分工：CI 每轮 12 个（runner 4 核，证书段快），本地 CPU 跑满约 16 个/小时，
+两边一起把平台的核验队列喂满；**父归约**仍由 CI 用 `--force` 随 link 进度重试，
+父节点 Proved 即按规则收口、流水线自停。
