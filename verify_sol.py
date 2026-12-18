@@ -12,7 +12,8 @@ sys.path.insert(0, '/workspace/warzone')
 from p2m_gen import SPM3, EV
 from p2m_fastfactor import isprime
 
-F_LIMIT = 1350048048      # ext2 框架的 fOK 上限
+F_LIMIT = 1350048048      # fOK 上限；main() 会从 solution 源码里自动探测
+                         # ext2=1350048048, ext3=1773504768
 DMASK, FMASK, EMASK, RMASK = 8191, 32767, 15, 8388607
 
 
@@ -77,6 +78,11 @@ def check_cert(q, a, R, ps):
 def main():
     path = sys.argv[1]
     src = open(path, encoding='utf-8').read()
+    global F_LIMIT
+    m = re.search(r'Nat\.ble f (\d+)', src)
+    if m:
+        F_LIMIT = int(m.group(1))
+    print('fOK 上限 %d' % F_LIMIT)
     blocks = {}
     for m in re.finditer(r'def D(\d+) : List Nat := \[(.*?)\]', src, re.S):
         i = int(m.group(1))
