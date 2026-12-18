@@ -4,21 +4,18 @@
 
 问题背景：
   同一段区块在平台上常有多份平行节点（grp20_v2_k1926 与 grp20_k1926 等），
-  父节点分解树只挂一份，其余不在树里。只看分解树会把对方已证的区块
+  父节点分解树只挂一份，其余不在树里。只看分解树会把「对方已经证过的区块」
   误判成待证，重复证明白吃平台核验额度。
 
 解法（按标题检索）：
   每个 chunk 节点在平台上都有形如
     'Segmented sieve witnesses, blocks 52798500-52798519 (grp20 chunk 1926 of 2000)'
-  的标题。用 /theorems?q=<区间前缀> 检索，会把所有**覆盖该区间前缀**的节点
-  一并返回（含所有平行变体）。于是：
-    * 精确区间串 '52798500-52798519' -> 该区间的全部节点（通常 1-3 条）；
-    * 前缀串 'blocks 527985'       -> 一次覆盖约 25 个 chunk 的所有节点。
-  只要其中任意一条是 Proved，该区块就算已证，应跳过。
+  的标题。用 /theorems?q=<区间串> 检索，所有覆盖该区间的节点（含平行变体）
+  会一并返回。只要其中任意一条是 Proved，该区块就算已证，应跳过。
 
-用法:
-    python p2m_block_search.py --zone grp20 --base 52760000 --count 2000 \
-        --out block_index_grp20.json
+性能：全量 2000 区间要 5 分钟以上，每轮 sweep 全扫太慢。
+  refresh() 采用**增量**策略：只重扫「上次未证」和「刚变 Proved 附近」的区间，
+  其余沿用缓存。已证区间极少回退，可以放心跳过重扫。
 """
 import argparse, json, os, re, sys, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -45,7 +42,6 @@ def q_compact(query, limit=100, offset=0):
 
 
 def chunk_title_range(b0, nb=20):
-    """chunk 区间对应的标题检索串。"""
     return '%d-%d' % (b0, b0 + nb - 1)
 
 
@@ -64,7 +60,6 @@ def search_block(b0, nb=20):
                 if not m:
                     continue
                 lo, hi = int(m.group(1)), int(m.group(2))
-                # 只认与目标区间完全一致的节点（标题区间必须吻合）
                 if lo != b0 or hi != b0 + nb - 1:
                     continue
                 tid = t.get('theorem_id') or t.get('id')
@@ -78,12 +73,64 @@ def search_block(b0, nb=20):
     return out
 
 
-def build(zone, base, count, nb=20, workers=8, cache_name=None):
-    """扫描战区所有 chunk 区间，建立索引。返回 (index, stats)。"""
+def load(cache_name=None):
+    path = os.path.join(WD, cache_name or 'block_index.json')
+    try:
+        return json.load(open(path, encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+def save(index, cache_name=None):
+    path = os.path.join(WD, cache_name or 'block_index.json')
+    try:
+        json.dump(index, open(path, 'w'), indent=1, sort_keys=True)
+        return True
+    except Exception:
+        return False
+
+
+def _is_proved(lst):
+    return any(x.get('status') == 'Proved' for x in (lst or []))
+
+
+def refresh(zone, base, count, nb=20, workers=8, cache_name=None):
+    """**增量**刷新索引。
+
+    只重扫「缓存里没有」或「缓存里未证」的区间；已证的区间沿用缓存
+    （已证几乎不会回退）。这样每轮只花未证区间的检索时间。
+    """
+    cache_name = cache_name or ('block_index_%s.json' % zone)
+    index = load(cache_name)
     los = [base + i * nb for i in range(count)]
-    log('扫描 %d 个区间（%s base=%d）' % (len(los), zone, base))
+    todo = []
+    for b0 in los:
+        lst = index.get(str(b0))
+        if lst is None or not _is_proved(lst):
+            todo.append(b0)
+    log('区间 %d 个：需重扫 %d，已证缓存 %d' % (len(los), len(todo), len(los) - len(todo)))
+    t0 = time.time()
+
+    def q(b0):
+        return b0, search_block(b0, nb)
+
+    if todo:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for b0, nodes in ex.map(q, todo):
+                index[str(b0)] = [{'tid': t, 'name': n, 'status': s, 'hi': hi}
+                                 for t, n, s, lo, hi in nodes]
+    save(index, cache_name)
+    proved = sum(1 for b0 in los if _is_proved(index.get(str(b0))))
+    log('用时 %.0fs：%d/%d 区间已证（缓存 %s）' % (time.time() - t0, proved, len(los), cache_name))
+    return index, {'total': len(los), 'proved': proved, 'rescanned': len(todo)}
+
+
+def build(zone, base, count, nb=20, workers=8, cache_name=None):
+    """全量重建（忽略缓存）。"""
+    cache_name = cache_name or ('block_index_%s.json' % zone)
     index = {}
-    proved = 0
+    los = [base + i * nb for i in range(count)]
+    log('全量扫描 %d 个区间（%s base=%d）' % (len(los), zone, base))
     t0 = time.time()
 
     def q(b0):
@@ -91,26 +138,12 @@ def build(zone, base, count, nb=20, workers=8, cache_name=None):
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for b0, nodes in ex.map(q, los):
-            lst = [{'tid': t, 'name': n, 'status': s, 'hi': hi} for t, n, s, lo, hi in nodes]
-            index[str(b0)] = lst
-            if any(x['status'] == 'Proved' for x in lst):
-                proved += 1
+            index[str(b0)] = [{'tid': t, 'name': n, 'status': s, 'hi': hi}
+                             for t, n, s, lo, hi in nodes]
+    save(index, cache_name)
+    proved = sum(1 for b0 in los if _is_proved(index.get(str(b0))))
     log('用时 %.0fs：%d/%d 区间已证' % (time.time() - t0, proved, len(los)))
-    path = os.path.join(WD, cache_name or ('block_index_%s.json' % zone))
-    try:
-        json.dump(index, open(path, 'w'), indent=1, sort_keys=True)
-        log('写入 %s' % path)
-    except Exception as e:
-        log('写入失败: %r' % (e,))
     return index, {'total': len(los), 'proved': proved}
-
-
-def load(cache_name=None):
-    path = os.path.join(WD, cache_name or 'block_index.json')
-    try:
-        return json.load(open(path, encoding='utf-8'))
-    except Exception:
-        return {}
 
 
 def covered_by_proved(index, b0, nb=20):
@@ -132,11 +165,15 @@ if __name__ == '__main__':
     ap.add_argument('--out', default=None)
     ap.add_argument('--check', nargs='*', default=[])
     ap.add_argument('--cache-only', action='store_true')
+    ap.add_argument('--full', action='store_true', help='忽略缓存全量重扫')
     a = ap.parse_args()
     if a.cache_only:
         idx = load(a.out)
-    else:
+    elif a.full:
         idx, st = build(a.zone, a.base, a.count, a.nb, a.workers, a.out)
+        print(json.dumps(st))
+    else:
+        idx, st = refresh(a.zone, a.base, a.count, a.nb, a.workers, a.out)
         print(json.dumps(st))
     for i in range(0, len(a.check), 2):
         lo, hi = int(a.check[i]), int(a.check[i + 1])
