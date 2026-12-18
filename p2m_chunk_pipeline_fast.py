@@ -14,6 +14,7 @@ sys.path.insert(0, WD)
 from p2m_ci_api import g, submit_solution
 
 PY = sys.executable
+NL = chr(10)   # GITHUB_STEP_SUMMARY 里用的换行
 TERM = {'ACCEPTED', 'SKETCH_ACCEPTED', 'CE', 'WA', 'SORRY', 'FAILED', 'ERROR', 'REJECTED'}
 STATE_DIR = os.path.join(WD, 'state')
 PLAN = os.path.join(WD, os.environ.get('P2M_PLAN', 'chunk_plan_grp17.json'))
