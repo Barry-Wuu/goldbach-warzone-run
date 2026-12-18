@@ -126,10 +126,13 @@ def main():
     got = poll_publish(wanted)
     for full, tid in got.items():
         label, suffix = wanted[full]
-        if label.startswith('s'):
-            links[label] = {'name': full, 'tid': tid, 'status': 'Open'}
-        else:
-            ids[label] = tid
+        m = re.fullmatch(r'([sk])(\d+)([a-z]?)', suffix or '')
+        if m and m.group(1) == 's':
+            links['s%02d%s' % (int(m.group(2)), m.group(3) or '')] = {
+                'name': full, 'tid': tid, 'status': 'Open'}
+        elif m:
+            # chunk 的 key 是纯数字段（'1641' / '1641b'）
+            ids[m.group(2) + (m.group(3) or '')] = tid
     log('发布后：link %d，chunk %d' % (len(links), len(ids)))
 
     # 4) 落盘
