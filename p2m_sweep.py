@@ -342,9 +342,12 @@ def main():
     if zone_count:
         try:
             import p2m_block_search as BS
-            bidx, bstat = BS.build(GRP, zone_base, zone_count, CHUNK, 8,
-                                  os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
-            log('block index: %d 区间，%d 已证' % (bstat['total'], bstat['proved']))
+            # 增量刷新：只重扫「未证」与「新增」的区间，已证区间沿用缓存。
+            # 全量重扫 2000 区间要 5 分钟以上，每轮 sweep 都全扫太慢。
+            bidx, bstat = BS.refresh(GRP, zone_base, zone_count, CHUNK, 8,
+                                     os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
+            log('block index: %d 区间，%d 已证（本轮重扫 %d）'
+                % (bstat['total'], bstat['proved'], bstat['rescanned']))
         except Exception as e:
             log('block index failed: %r' % (e,))
 
