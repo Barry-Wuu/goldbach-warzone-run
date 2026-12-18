@@ -14,14 +14,37 @@ sys.path.insert(0, WD)
 from p2m_ci_api import g, submit_solution
 
 PY = sys.executable
+NL = chr(10)   # GITHUB_STEP_SUMMARY 里用的换行
 TERM = {'ACCEPTED', 'SKETCH_ACCEPTED', 'CE', 'WA', 'SORRY', 'FAILED', 'ERROR', 'REJECTED'}
 STATE_DIR = os.path.join(WD, 'state')
 PLAN = os.path.join(WD, os.environ.get('P2M_PLAN', 'chunk_plan_grp17.json'))
 KEY = sys.argv[1]
+# 区块级已证守卫：同一段区块可能有多份平行节点（v2 变体、b 变体、重建节点）。
+# 只要这段区块已被某个 Proved 节点覆盖，就不要重复证明。
+GUARD_LINKS = os.environ.get('P2M_GUARD_LINKS', '')
+GUARD_INDEX = os.environ.get('P2M_BLOCK_INDEX', 'block_index.json')
+
+
+def block_already_proved(b0, nb):
+    # 返回 (是否已证, 覆盖它的 Proved 节点名)。守卫不可用时返回 (False, None)。
+    if not GUARD_LINKS or not os.path.exists(GUARD_LINKS):
+        return False, None
+    try:
+        import p2m_block_guard as BG
+        # chunk 阶段只读缓存索引（无网络），索引由 sweep 阶段刷新
+        idx, proved = BG.load_index(GUARD_INDEX)
+        return BG.covered_by_proved(proved, b0, b0 + nb)
+    except Exception as e:
+        log('guard unavailable: %r' % (e,))
+        return False, None
 WORKERS = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 NB = 20
-NL = '\n'
-EXT_FOK = '1350048048'
+EXT_FOK = os.environ.get('P2M_FOK', '1350048048')
+EMIT = os.environ.get('P2M_EMIT', 'emit_cover20_tight_ext2.py')
+# ext3：素数池 42112#、fOK 上限 1773504768（= 42113^2 - 1）
+# 当 ext2 在某个块上留下覆盖洞（q-1 含 > 1.35e9 的素因子）时自动回退
+WIDE_FOK = '1773504768'
+WIDE_EMIT = 'emit_cover20_tight_ext3.py'
 
 
 def log(msg):
@@ -66,9 +89,11 @@ def block_job(B):
 
 def main():
     plan = json.load(open(PLAN, encoding='utf-8'))
-    info = plan[KEY]
-    tid = info['tid']
-    B0 = info['b0']
+    info = plan.get(KEY, {})
+    tid = os.environ.get('P2M_TID') or info.get('tid')
+    B0 = int(os.environ.get('P2M_B0') or info.get('b0'))
+    if not tid or not B0:
+        raise RuntimeError('no tid/b0 for %s (plan=%s)' % (KEY, info))
     st = load_st()
     st['tid'] = tid
     log('start B0=%d range=[%d,%d) workers=%d' % (B0, B0, B0 + NB - 1, WORKERS))
@@ -81,21 +106,47 @@ def main():
         log('node already Proved, skip')
         return
 
+    # 区块级守卫：同区间的兄弟节点可能已 Proved，重复证明纯浪费核验额度
     if not st.get('certs_done'):
+        covered, cname = block_already_proved(B0, NB)
+        if covered:
+            st['status'] = 'ACCEPTED'
+            st['skipped'] = 'block already proved by ' + str(cname)
+            save_st(st)
+            log('block [%d,%d) already proved by %s, skip' % (B0, B0 + NB, cname))
+            return
+
+    if not st.get('certs_done'):
+        global EXT_FOK, EMIT
         t0 = time.time()
         blocks = list(range(B0, B0 + NB))
-        with ThreadPoolExecutor(max_workers=WORKERS) as ex:
-            for msg in ex.map(block_job, blocks):
-                log(msg)
+        for attempt in (0, 1):
+            try:
+                with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+                    for msg in ex.map(block_job, blocks):
+                        log(msg)
+                break
+            except RuntimeError as e:
+                if 'no restorable q' not in str(e) or attempt == 1:
+                    raise
+                log('出现覆盖洞：放宽 fr 上限到 %s 并切 ext3 模板重跑' % WIDE_FOK)
+                EXT_FOK = WIDE_FOK
+                EMIT = WIDE_EMIT
+                for B in blocks:
+                    for suf in ('_walk23.json', '_packed.json'):
+                        pp = os.path.join(WD, 'p2m_block_%d%s' % (B, suf))
+                        if os.path.exists(pp):
+                            os.remove(pp)
+                st.pop('certs_done', None)
         st['certs_done'] = True
         st['certs_secs'] = round(time.time() - t0)
         save_st(st)
-        log('certs done in %ds' % st['certs_secs'])
+        log('certs done in %ds (fok=%s)' % (st['certs_secs'], EXT_FOK))
 
     sol = os.path.join(WD, 'p2m_sol_chunk_%d.lean' % B0)
-    if not os.path.exists(sol) or st.get('resubmit'):
+    if not os.path.exists(sol) or st.get('resubmit') or st.get('emit') != EMIT:
         t1 = time.time()
-        out = run('emit_cover20_tight_ext2.py', B0)
+        out = run(EMIT, B0)
         log(out.strip().splitlines()[-1])
         nb = os.path.getsize(sol)
         if nb > 1048576:
@@ -111,6 +162,8 @@ def main():
             raise RuntimeError('local replay check failed:\n' + vout[-2000:])
         log('local replay check OK')
         st['emit_secs'] = round(time.time() - t1)
+        st['emit'] = EMIT
+        st['fok'] = EXT_FOK
         st.pop('resubmit', None)
         save_st(st)
 
