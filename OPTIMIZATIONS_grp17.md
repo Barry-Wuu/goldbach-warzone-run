@@ -58,3 +58,54 @@
 * CI `max-parallel: 6`（平台同时只消化约 5 个 Lean 验证，再高会触发
   `ERROR: Verification timed out after 300s`）。
 * 一批发一个战区（25 个 chunk），CI 约 40-60 min 跑完，平台队列不积压。
+
+---
+
+## 二期：自转调度器（2026-12-18 上午）
+
+第一期把「单个 chunk 的生成」提速 4.3 倍，但整条流水线还是「人投 CI、人盯平台」。
+二期把调度搬进 CI，让战区脱离会话自转。
+
+### 新增文件
+
+| 文件 | 作用 |
+|---|---|
+| `p2m_dispatch.py` | **调度器**：算出「现在该做哪些 chunk」，输出动态矩阵 |
+| `.github/workflows/sweep-grp17.yml` | cron 每 3 分钟自跑；prepare 出矩阵，chunk 矩阵并行执行 |
+| `open_links_grp17.json` | 36 个 link 的 theorem_id（调度器用来补 sketch / 查状态） |
+
+### 调度器怎么算待办
+
+1. **状态不逐个查平台**：900 个 chunk 的状态从 **36 个 link 的 decomposition** 一次拿到
+   （36 次请求覆盖 600 个子节点，缺的再单独补查），省掉 800+ 次 API 调用。
+2. **在飞数**：从平台最近提交列表统计「我的 chunk 里 PENDING 的个数」。
+3. **待办 = Open 且无在飞提交 且历史失败次数 < 3**，数量受 `--cap 16` 限制（按在飞数动态放行）。
+4. 输出 `plan_run.json = {matrix: [{key, tid, b0}], plan: {...}}`，
+   workflow 用 `matrix.include` 把 tid/b0 注入每个 job（不需要共享 artifact）。
+
+### pipeline 的三处进化
+
+| 进化 | 说明 |
+|---|---|
+| **投递前自检** | emit 后先跑 `verify_sol.py` 本地全量重放（掩码覆盖 / 证书阶条件 / 终态 / finOK），不通过就**不投递**，不浪费平台验证额度 |
+| **NOWAIT 早退** | 投递后只短轮询 150 秒；没出结果就直接结束 job，把 GitHub runner 立刻释放（平台侧照常验证）。仓库并发上限只有 20 个 job，早退能让同一份 runner 额度服务 5 倍以上的 chunk |
+| **瞬时错误重试** | 平台返回 ERROR / FAILED（排队超时等）时自动换 submission id 重投，最多 3 次；CE / SORRY 则直接失败（那是证明本身有问题，不能重投） |
+
+### 自转能力
+
+* cron 每 3 分钟跑一次 sweep：自动补 link 的 sketch（chunk 发布齐了才补）、
+  自动挑待办 chunk、自动把刷新后的 id / 计划表 commit 回仓库。
+* `concurrency: group: sweep-grp17 / cancel-in-progress: true` 防止 sweep 堆积。
+* sweep 失败不影响 chunk 流水线；chunk 失败会被下一次 sweep 重新拾取（失败 3 次才放弃）。
+
+### 新增坑位
+
+7. **仓库并发上限是公共的**：整个仓库同时最多 20 个 job 在跑（两个会话共用）。
+   对方有 5 个 warzone workflow 在跑时，我的 job 会大量排队 —— 这不是我的 job 慢，
+   是 runner 不够。想提速只能让 job 跑得更短（NOWAIT），不能指望加机器。
+8. **workflow 的表达式别手拼**：用 Python 生成器统一拼（`mk_sweep_workflow.py`），
+   手写很容易多写/少写一个括号，症状是 CI 里文件名变成 `p2m_chunk_pipeline_fast}.py`。
+9. **cron 在公共仓库上会被延迟**：计划任务实际触发时间可能晚十几分钟，
+   所以「手动 dispatch + 静态矩阵」仍然要保留，两条腿并行。
+10. **env 里别塞 shell 默认值**：写成 `MAX_CHUNKS: ${ inputs.max_chunks }}` 会被当成字面量
+    "12:-60"，应该只放表达式，默认值放到命令行参数里。
