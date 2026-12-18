@@ -65,9 +65,14 @@ def save_st(st):
     json.dump(st, open(st_path(), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 
 
+BASE_BOUND = 0
+
+
 def run(script, arg):
     env = dict(os.environ)
     env['P2M_EXT_FOK'] = EXT_FOK
+    if BASE_BOUND:
+        env['P2M_BASE_BOUND'] = str(BASE_BOUND)
     r = subprocess.run([PY, os.path.join(WD, script), str(arg)], cwd=WD, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     out = r.stdout.decode('utf-8', 'replace')
@@ -88,12 +93,15 @@ def block_job(B):
 
 
 def main():
+    global BASE_BOUND
     plan = json.load(open(PLAN, encoding='utf-8'))
     info = plan.get(KEY, {})
     tid = os.environ.get('P2M_TID') or info.get('tid')
     B0 = int(os.environ.get('P2M_B0') or info.get('b0'))
     if not tid or not B0:
         raise RuntimeError('no tid/b0 for %s (plan=%s)' % (KEY, info))
+    # 整 chunk 共用一份基准素数表（取最后一块的界，是前面各块的超集）
+    BASE_BOUND = int(((B0 + NB) * 1000000) ** 0.5) + 2
     st = load_st()
     st['tid'] = tid
     log('start B0=%d range=[%d,%d) workers=%d' % (B0, B0, B0 + NB - 1, WORKERS))
