@@ -99,8 +99,8 @@ def main():
         if art.get('role') in ('chunk_certificate', 'parent_proof'):
             if not plat:
                 problems.append('%s: 证书没有登记平台身份' % name)
-            elif plat.get('status') != 'ACCEPTED':
-                problems.append('%s: 平台状态是 %s，不是 ACCEPTED'
+            elif plat.get('status') not in ('ACCEPTED', 'Proved'):
+                problems.append('%s: 平台状态是 %s，不是 ACCEPTED/Proved'
                                 % (name, plat.get('status')))
         with open(path, 'rb') as f:
             raw = f.read()
@@ -114,7 +114,9 @@ def main():
             problems.append('受信索引里的模块 %s 没有对应的已校验产物' % mod)
 
     for name, rec in reg.items():
-        if rec.get('status') not in ('ACCEPTED',):
+        # 登记表里 status 记的是**节点**状态：chunk 证书与父节点归约在平台上
+        # 都表现为 Proved（提交记录本身是 ACCEPTED）。两种写法都算通过。
+        if rec.get('status') not in ('ACCEPTED', 'Proved'):
             problems.append('登记表 %s 状态是 %s' % (name, rec.get('status')))
 
     print('清单产物: %d   受信模块: %d   平台登记: %d'
