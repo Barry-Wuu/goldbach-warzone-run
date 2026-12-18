@@ -55,6 +55,10 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAX_CHUNKS: ${{ inputs.max_chunks }}
+          # 同轮内 sweep 与 dispatch 共用一份 chunk 状态表（省掉一遍 2000 次查询）
+          P2M_STATUS_FILE: state/chunk_status_grp04.json
+          # grp04 没有别的会话在证（没有平行节点），区间标题检索每轮 ~191s 可省
+          P2M_SKIP_INDEX_REFRESH: '1'
         run: |
           python p2m_sweep.py --sketch-only --parent-tid 462d350d-abb0-53fa-aa27-3ddf5789cc66
           python p2m_dispatch.py --cap 56 --max "${MAX_CHUNKS:-56}" --github-output
