@@ -6,7 +6,7 @@
  },
  "s02b": {
   "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp03_s02b",
-  "status": "Open",
+  "status": "Proved",
   "tid": "e7be93b3-6293-58ed-be50-08e88251ab06"
  },
  "s03": {
@@ -21,7 +21,7 @@
  },
  "s05b": {
   "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp03_s05b",
-  "status": "Open",
+  "status": "Proved",
   "tid": "f5af408c-0791-5a00-b7a9-0da567eb10f2"
  },
  "s06": {
@@ -251,12 +251,12 @@
  },
  "s51b": {
   "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp03_s51b",
-  "status": "Open",
+  "status": "Proved",
   "tid": "17b7ef57-bbbb-5684-8f76-95dcb5fd0bd7"
  },
  "s52b": {
   "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp03_s52b",
-  "status": "Open",
+  "status": "Proved",
   "tid": "6ba3f390-19a5-5caa-95fb-de7b274450c7"
  },
  "s53b": {
