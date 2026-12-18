@@ -663,3 +663,14 @@ chunk / link 属于重复劳动。因此引擎按这个规则收口：
 | 父归约 | 提交后 SKETCH_ACCEPTED，父节点 Proved，80 个 link 全部挂上分解树 |
 | CI | `sweep-grp03.yml` 上线并成功派出 12 个 chunk job；按收官规则取消，不再续跑 |
 | 平台残留 | 我们建的 28 个 link 与约 650 个 chunk 节点在平台上仍为 Open（按规则不再证明；要清理可用 `PATCH /theorems/<tid>` 设 deprecated） |
+### 坑 5：父归约被 SKETCH_ACCEPTED ≠ 父节点变 Proved
+
+同一份父归约（80 link 的平衡二叉 case split），在 grp03 上提交后父节点立刻变成 Proved，
+在 grp16 上补交（link 还没全证）却只拿到 SKETCH_ACCEPTED，父节点仍是 **Open**。
+观测到的差别是：grp03 那次是该节点的**首次**证明提交（此前没有任何 submission），
+grp16 此前已经有对方的一版 SKETCH_ACCEPTED。
+
+所以「父 Proved = 战区收官」这条规则要能生效，得让归约成为该节点的**第一次**证明提交：
+新战区要先建齐 link 节点（此时树是空的），再走 `--links-file` 兜底提交父归约 —— 
+此时树被建出来，父节点也一并置 Proved。
+`p2m_parent_proof.py` 因此加了 `--force`：树上已有 link 但没全证时也允许提交。
