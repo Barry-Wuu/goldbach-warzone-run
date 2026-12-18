@@ -322,6 +322,8 @@ def main():
     ap.add_argument('--max', type=int, default=60)
     ap.add_argument('--no-sketch', action='store_true')
     ap.add_argument('--sketch-only', action='store_true')
+    ap.add_argument('--parent-tid', default=None,
+                    help='父节点 tid；提供则做分解树交叉校验，父节点已 Proved 时不派工')
     a = ap.parse_args()
 
     ids = {}
@@ -348,6 +350,22 @@ def main():
                                      os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
             log('block index: %d 区间，%d 已证（本轮重扫 %d）'
                 % (bstat['total'], bstat['proved'], bstat['rescanned']))
+            # 交叉校验：检索口径与分解树口径不一致时告警。
+            # 2026-12-18 教训：检索口径曾把已完全收官的 grp11 战区误判成「平台空白」，
+            # 导致差点重建 2080 个已存在的节点。分解树是权威来源。
+            try:
+                import p2m_zone_tree_scan as ZTS
+                ptid = a.parent_tid or os.environ.get('P2M_PARENT_TID', '')
+                if ptid:
+                    tr = ZTS.scan(ptid, workers=8)
+                    log('tree cross-check: parent=%s links=%d chunk %d/%d'
+                        % (tr['parent_status'], tr['links_total'],
+                           tr['chunks_proved'], tr['chunks_total']))
+                    if tr['parent_status'] == 'Proved':
+                        log('父节点已 Proved —— 战区已收官，停止派工')
+                        a.no_dispatch = True
+            except Exception as e:
+                log('tree cross-check skipped: %r' % repr(e)[:120])
         except Exception as e:
             log('block index failed: %r' % (e,))
 
@@ -362,6 +380,13 @@ def main():
             log('sketch pass failed:', repr(e)[:160])
 
     if a.sketch_only:
+        return
+
+    # 分解树交叉校验判定战区已收官 -> 不再派工（省平台核验额度）。
+    if getattr(a, 'no_dispatch', False):
+        log('战区已收官（父节点 Proved），本轮不派工')
+        json.dump({'matrix': [], 'plan': {}}, open(OUT, 'w'), indent=1)
+        print(json.dumps([]))
         return
 
     plan = {}
