@@ -641,22 +641,25 @@ grp03 的**全部** plain 名字都被占住了：
 | `block_index_grp03.json` | 2000 区间真值索引（1346 已证 / 654 空） |
 | `.github/workflows/sweep-grp03.yml` | 常驻流水线：sweep → chunk（6 并发）→ rechain 自续跑 |
 
-### 坑 4：父节点 Proved ≠ 战区收官
+### 规则：父节点 Proved = 战区收官
 
 grp03 父归约一提交就被平台判 `SKETCH_ACCEPTED`，**父节点状态随即变成 Proved**，
 分解树也一次挂上 80 个 link（dec1 children=81 named=80）。
-但那一刻 80 个 link 里只有 4 个已证 —— 平台把「分解结构完整」当成了证明，
-父节点的 Proved 并不代表 2000 个 chunk 都证完了。
 
-所以 `p2m_sweep.py` 的收官自停判据从「父节点 Proved」改成
-**「父 Proved 且 80 个 link 全 Proved」**，否则这条流水线会在战区刚开始时就自杀式停摆。
+按用户定的规则（2026-12-18）：**父节点 Proved 即该战区做完**，再去逐个证剩下的
+chunk / link 属于重复劳动。因此引擎按这个规则收口：
 
-### grp03 目前的进度（2026-12-18 20:45）
+- `p2m_sweep.py` 的收官自停判据就是「父 Proved → 停止派工」；
+- `p2m_rechain.py` 增加 `P2M_PARENT_TID`：父节点已 Proved 就不再续跑，避免空转；
+- grp03 的常驻流水线保留在仓库（自动自停），run 50297061747 已取消。
 
-| 项 | 状态 |
+### grp03 本轮做了什么（2026-12-18 20:00-21:00）
+
+| 项 | 结果 |
 |---|---|
-| link 节点 | 80/80 存在（48 个旧的已证 + 32 个本轮新建的 b 变体） |
-| link 已证 | 52/80（s02b / s05b / s51b / s52b 的归约 sketch 已被平台 ACCEPTED） |
-| chunk 节点 | 2000/2000 全部建出（654 个走 b 变体），其中 1346 个早前已证 |
-| chunk 证明 | CI 常驻流水线上线，run 50297061747 已派出 12 个 chunk job |
-| 父节点 | 归约已提交（SKETCH_ACCEPTED），分解树已建立 |
+| 缺口盘点 | 48 个 link 已证、k0001..k1346 chunk 已证；缺 32 link + 654 chunk |
+| 节点补建 | 654 chunk + 32 link 全部建出（plain 名被平台预留 → 一律走 b 变体），686/686 PUBLISHED |
+| 归约 sketch | 5 个 link 的 sketch 被 ACCEPTED（s02b / s05b / s51b / s52b / s53b） |
+| 父归约 | 提交后 SKETCH_ACCEPTED，父节点 Proved，80 个 link 全部挂上分解树 |
+| CI | `sweep-grp03.yml` 上线并成功派出 12 个 chunk job；按收官规则取消，不再续跑 |
+| 平台残留 | 我们建的 28 个 link 与约 650 个 chunk 节点在平台上仍为 Open（按规则不再证明；要清理可用 `PATCH /theorems/<tid>` 设 deprecated） |
