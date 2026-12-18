@@ -285,3 +285,86 @@ python p2m_export_lucas.py --all             # 所有已有 walk23 的块
 `p2m_grp19_prep.py` 现已加固：每批之间 sleep（`P2M_BATCH_PAUSE`，默认 4s）、
 逐批打印 `errors`、有拒收就退避重试一次（`P2M_RETRY_BACKOFF`），
 并对「已证 link / 节点已存在」一律跳过。**批量建节点请慢一点。**
+
+## 三个坑：cron 从不触发、区块级重复、sketch 名字（2026-12-18 续）
+
+### 1. `schedule` 事件在这个仓库一次都没触发过
+
+`sweep-grp19.yml` / `sweep-grp22.yml` 都写了 `on: schedule: cron '*/7 * * * *'`，
+但 GitHub API 里 `event=schedule` 的 run 总数是 **0**（仓库全部 71 个 run 只有
+`workflow_dispatch` 与 `push`）。结果是：战区只能靠手动 `workflow_dispatch` 推进，
+没人手动派发就整条战区停摆 —— 这才是「372 个 chunk 一个都没提交」的真正原因，
+不是平台限流，也不是 pipeline 坏了。
+
+解法：**让 CI 自己续跑**。`p2m_rechain.py` 在一轮 sweep 结束后判断战区是否还有
+未证 chunk，有就用 `GITHUB_TOKEN` 派发下一轮，形成闭环：
+
+```yaml
+rechain:
+  needs: [sweep, chunk]
+  if: always()
+  permissions: { contents: write, actions: write }
+  # -> python p2m_rechain.py
+```
+
+安全阀：只有「仍有未证 chunk」才续跑；战区清空后自然停止，不会无限循环；
+每轮写一行到 `state/rechain_log.json` 可审计。已实测连续接续多轮。
+
+### 2. 同一段区块可能有多份平行节点 —— 要按区块判重，不能只看节点名
+
+grp20 的 s74/s75 里，chunk 节点其实叫 `grp20_v2_k1826`…`grp20_v2_k1875`，
+而我们仓库 `chunk_plan.json` 里记的还是老名字 `grp20_k1854`…`grp20_k1875`。
+结果：这些老名字的节点状态是 `Open`，**但它们覆盖的区块早就被 v2 节点证过了**。
+若只看节点状态，就会把 22 段已证区块重证一遍 —— 白白吃掉平台的核验额度。
+
+`p2m_block_guard.py` 因此按**区块区间**建索引，而不是按节点名：
+
+```bash
+python p2m_block_guard.py --links grp20_all_links.json --refresh \
+    --check 52796800 52796820      # -> covered_by_proved=True ..._grp20_v2_k1841
+```
+
+索引有两个来源，缺一不可：link 的分解树（权威，但 link 没交过 sketch 时是空的）
++ plan 文件里的 tid（覆盖刚建好、还没进分解树的 chunk）。
+同一 lo 下存**列表**，任一兄弟节点 `Proved` 即算该区块已证。
+
+分工避免并行 job 各做上千次请求：`sweep` 阶段 `refresh_index()` 重建并落盘，
+`chunk` 阶段只 `load_index()` 读缓存，O(1) 无网络。
+
+实测：`52796800-52796819` 命中 `grp20_v2_k1841` 被跳过；`52797500`（s76，未证）不跳过。
+
+### 3. sketch 里 chunk 定理名差一个 `k` 前缀
+
+合成 chunk 名时用的是 `prefix() + 'k' + cand`（得 `grp19_k1851`），
+但 sketch 的 `exact` 调用拼的是 `'..._%s_%s_' % (PART, GRP) + k`（得 `grp19_1851`），
+于是 36 个 link sketch 全部 CE：
+
+```
+Unknown identifier `Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp19_1851`
+```
+
+修法是直接用节点名，不再重拼：`call = 'exact ' + items[i]['name'] + ' b hb (by omega) '`。
+修复后 s67 的 sketch 被 `ACCEPTED`。
+
+### 4. 推共享文件前必须比对远端
+
+推送 `chunk_plan_grp19.json` 时我一度用本地旧版（2006 条）覆盖了远端新版（2046 条），
+丢了 40 条 `b` 变体条目。根因是这些 tid 已经能从 `all_grp19_ids.json` 重建，
+所以能无损恢复；**但下次先比对再推**。
+
+## 战区现状（2026-12-18 04:30）
+
+| 战区 | 总 chunk | 已 Proved | 待证 |
+|---|---|---|---|
+| `grp19` part_3（blocks 52752000..52759999） | 400 | 325 | 75（s67 20 / s66 1 / s74 1 / s78 3 / s79 25 / s80 25）|
+| `grp20` part_3（blocks 52760000..52799999） | 2000 | 1958 | 42（s76 / s78）|
+
+grp19 的 10 个 link 已全证（s65、s68–s73、s75–s77），s67 的 sketch 已被接受。
+
+```bash
+python p2m_block_guard.py --links grp19_all_links.json --plan chunk_plan_grp19.json --refresh
+python p2m_block_guard.py --links grp20_all_links.json --plan chunk_plan_grp20.json --refresh
+```
+
+CI：`.github/workflows/sweep-grp19.yml`、`.github/workflows/sweep-grp20.yml`
+（均为 sweep + chunk + rechain 三段，max-parallel 6）。
