@@ -239,8 +239,8 @@ def sketch_missing(links, ids):
         ind = '  '
         for i in range(25):
             bound = b0 + (i + 1) * CHUNK
-            call = ('exact Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_'
-                    % (PART, GRP) + items[i]['k'] + ' b hb (by omega) ')
+            # 名字必须与 chunk 定理名逐字一致（grp19_k1851，不是 grp19_1851）
+            call = ('exact ' + items[i]['name'] + ' b hb (by omega) ')
             if i < 24:
                 L.append(ind + 'by_cases hk%d : b < %d' % (i, bound))
                 L.append(ind + '· ' + call + 'hk%d' % i)
