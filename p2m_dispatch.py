@@ -107,7 +107,16 @@ def main():
         % (len(inflight), sum(1 for s in latest.values() if s == 'PENDING')))
 
     # 没被 decomposition 覆盖到的 chunk，单独查一次状态（通常很少）
-    missing = [k for k in ids if k not in st_map]
+    # 已证缓存：已 Proved 的 chunk 不必每次重查（400 次请求要一分钟多，
+    # 而字典序取样会漏掉新建的 chunk —— 必须按缓存增量查）。
+    cache_path = os.path.join(WD, os.environ.get('P2M_PROVED_CACHE',
+                                                 'proved_cache_%s.json' % GRP))
+    cache = {}
+    try:
+        cache = json.load(open(cache_path))
+    except Exception:
+        cache = {}
+    missing = [k for k in ids if k not in st_map and k not in cache]
     if missing:
         from concurrent.futures import ThreadPoolExecutor
         def q(k):
@@ -115,10 +124,19 @@ def main():
                 return k, g('/theorems/' + ids[k]).get('status')
             except Exception:
                 return k, None
-        with ThreadPoolExecutor(max_workers=6) as ex:
-            for k, s in ex.map(q, missing[:400]):
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            for k, s in ex.map(q, missing):
                 st_map[k] = s
-        log('补查 %d 个 chunk 状态' % len(missing[:400]))
+                if s == 'Proved':
+                    cache[k] = True
+        log('补查 %d 个 chunk 状态' % len(missing))
+    for k in cache:
+        st_map.setdefault(k, 'Proved')
+    try:
+        json.dump(cache, open(cache_path, 'w'), indent=1, sort_keys=True)
+    except Exception as e:
+        log('缓存写入失败: %r' % repr(e)[:80])
+    log('已证缓存 %d 条，本轮补查 %d 条' % (len(cache), len(missing)))
 
     # 跨会话避让：别的 worker（如本地工人）把认领写进仓库
     claimed = {}
