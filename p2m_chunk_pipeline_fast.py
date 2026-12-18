@@ -71,9 +71,11 @@ def block_job(B):
 
 def main():
     plan = json.load(open(PLAN, encoding='utf-8'))
-    info = plan[KEY]
-    tid = info['tid']
-    B0 = info['b0']
+    info = plan.get(KEY, {})
+    tid = os.environ.get('P2M_TID') or info.get('tid')
+    B0 = int(os.environ.get('P2M_B0') or info.get('b0'))
+    if not tid or not B0:
+        raise RuntimeError('no tid/b0 for %s (plan=%s)' % (KEY, info))
     st = load_st()
     st['tid'] = tid
     log('start B0=%d range=[%d,%d) workers=%d' % (B0, B0, B0 + NB - 1, WORKERS))
