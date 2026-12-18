@@ -93,7 +93,8 @@ def scan_file(path):
 def main():
     targets = sorted(glob.glob(os.path.join(WD, 'p2m_sol_chunk_*.lean'))) + \
         sorted(glob.glob(os.path.join(WD, 'p2m_tpl_*.lean'))) + \
-        sorted(glob.glob(os.path.join(WD, 'p2m_parent_*.lean')))
+        sorted(glob.glob(os.path.join(WD, 'p2m_parent_*.lean'))) + \
+        sorted(glob.glob(os.path.join(WD, 'Definitions', '*.lean')))
     reports = [scan_file(p) for p in targets]
     summary = {
         'guard_source': 'HELPMEEADICE/goldbach-proofs tools/goldbach.py (Apache-2.0)',
