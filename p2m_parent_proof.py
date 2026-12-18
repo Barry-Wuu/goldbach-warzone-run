@@ -122,6 +122,13 @@ def submit(tid, path, expl):
 
 
 def run_one(tid, name=None, submit_it=False):
+    # 已经 Proved 的父节点不用再交（否则每次 sweep 都白提交一次）
+    try:
+        if g('/theorems/%s' % tid).get('status') == 'Proved':
+            log('parent already Proved, skip')
+            return 0
+    except Exception:
+        pass
     lo_b, hi_b = parent_bounds(tid)
     links = children(tid)
     log('parent blocks [%d,%d) links=%d' % (lo_b, hi_b, len(links)))
