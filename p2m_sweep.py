@@ -102,24 +102,51 @@ def busy_chunks():
     return busy
 
 
+def link_children(tid):
+    """link 的 chunk 子节点：取子节点最多的那份 decomposition。"""
+    try:
+        r = g('/theorems/%s/decompositions' % tid)
+    except Exception:
+        return []
+    best = []
+    for d in r.get('decompositions') or []:
+        # 分解树第 0 个孩子通常是定义根（只有 definition_id，没有 theorem_name），
+        # 必须滤掉，只留 chunk 定理。
+        kids = [k for k in (d.get('children') or []) if k.get('theorem_name')]
+        if len(kids) > len(best):
+            best = kids
+    return best
+
+
 def sketch_missing(links, ids):
-    """给凑齐 25 个 chunk 且 sketch 未被接受的 link 交 sketch。"""
+    """给「25 个 chunk 全部 Proved、且 sketch 未被接受」的 link 交 sketch。
+
+    关键：必须等 chunk Proved 之后再交。
+    提前交（节点刚建好就交）会让 sketch import 到尚不存在的 Theorems 模块，
+    平台必然判 FAILED，白白消耗验证额度。
+    """
     done = {}
     for label, tid in sorted(links.items()):
         s = int(label[1:])
-        first = 1 + (s - 1) * 25
-        keys, ok = [], True
-        for i in range(25):
-            k = first + i
-            cand = [str(k), str(k) + 'b']
-            hit = next((c for c in cand if c in ids), None)
-            if hit is None:
-                ok = False
-                break
-            keys.append(hit)
-        if not ok:
+        kids = link_children(tid)
+        if not kids:
             continue
-        # 已经 Proved 的 link 不用再交 sketch（否则每次 sweep 都刷一堆无用提交）
+        if not all(k.get('status') == 'Proved' for k in kids):
+            done[label] = 'waiting_chunks'
+            continue
+        keys = []
+        names = []
+        for k in kids:
+            nm = k.get('theorem_name') or ''
+            m = re.search(r'_k(\d+[a-z]?)$', nm)
+            if not m:
+                keys = []
+                break
+            keys.append(m.group(1))
+            names.append(nm)
+        if len(keys) != 25:
+            done[label] = 'children=%d' % len(keys)
+            continue
         try:
             node = g('/theorems/' + tid)
         except Exception:
@@ -134,13 +161,14 @@ def sketch_missing(links, ids):
         if any(x.get('status') in ('SKETCH_ACCEPTED', 'ACCEPTED') for x in subs):
             done[label] = 'accepted'
             continue
-        alt = ','.join('%d:Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_%s'
-                       % (i, PART, GRP, k) for i, k in enumerate(keys) if k != str(first + i))
+        if any(x.get('status') == 'PENDING' for x in subs):
+            done[label] = 'pending'
+            continue
         b0 = GRPBASE + (s - 1) * 500
         sketch = os.path.join(WD, 'p2m_sketch_%s_%s.lean' % (GRP, label))
         L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
-        for k in keys:
-            L.append('import Theorems.Thm_' + ('Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_%s' % (PART, GRP, k)).replace('.', '_'))
+        for nm in names:
+            L.append('import Theorems.Thm_' + nm.replace('.', '_'))
         L += ['', 'set_option maxRecDepth 200000',
               'theorem solution (b : Nat) (hb : b < 400000001)',
               '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + 25 * CHUNK),
@@ -153,7 +181,7 @@ def sketch_missing(links, ids):
         ind = '  '
         for i in range(25):
             bound = b0 + (i + 1) * CHUNK
-            call = ('exact Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
+            call = ('exact Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_'
                     + keys[i] + ' b hb (by omega) ')
             if i < 24:
                 L.append(ind + 'by_cases hk%d : b < %d' % (i, bound))
