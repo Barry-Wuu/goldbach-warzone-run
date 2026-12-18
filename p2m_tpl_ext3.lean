@@ -256,7 +256,7 @@ theorem prime_of_coprime_PR (B q : ℕ) (hB : B < 42113 * 42113) (h2 : 2 ≤ q) 
 def fpool (f : ℕ) : ℕ :=
   cond (Nat.blt f 9) (Nat.factorial 2) (cond (Nat.blt f 81) (Nat.factorial 8)
     (cond (Nat.blt f 6561) (Nat.factorial 80) (cond (Nat.blt f 31684) (Nat.factorial 177)
-      (cond (Nat.blt f 36864) (Nat.factorial 191) PR))))
+      (cond (Nat.blt f 42436) (Nat.factorial 205) PR))))
 
 /-- `f` is prime: `f = 2`, or `2 ≤ f < 42113 ^ 2` and `f` is coprime to its tier's pool -/
 def fOK (f : ℕ) : Bool :=
@@ -290,9 +290,9 @@ theorem fOK_prime (f : ℕ) (h : fOK f = true) : f.Prime := by
     · rw [blt_t c4, cond_true] at h3'
       exact prime_of_coprime_fact 177 31683 f (by norm_num) h1' (by omega) h3'
     rw [blt_f c4, cond_false] at h3'
-    by_cases c5 : f < 36864
+    by_cases c5 : f < 42436
     · rw [blt_t c5, cond_true] at h3'
-      exact prime_of_coprime_fact 191 36863 f (by norm_num) h1' (by omega) h3'
+      exact prime_of_coprime_fact 205 42435 f (by norm_num) h1' (by omega) h3'
     rw [blt_f c5, cond_false] at h3'
     exact prime_of_coprime_PR 1773504768 f (by norm_num) h1' h2' h3'
 
