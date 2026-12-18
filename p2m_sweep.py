@@ -131,7 +131,8 @@ def expected_chunks(label, tid, ids):
     plain 名字若被平台预留却从未发布（发布期磁盘满那次事故的残留），
     就改用同块的 b 变体节点。
     """
-    s = int(label[1:])
+    # 标签可能是 's05'，也可能是 b 变体 's05b'（平台里 plain 名字被预留时用）
+    s = int(re.sub(r'[^0-9]', '', label))
     first = 1 + (s - 1) * 25
     out = []
     for c in link_children(tid):
@@ -145,7 +146,9 @@ def expected_chunks(label, tid, ids):
         out = []
         for i in range(25):
             k = first + i
-            for cand in (str(k), str(k) + 'b'):
+            # ids 的 key 是节点名里的数字段（补零形如 '0026'），
+            # 但历史文件里也存过不补零的，这里两种都试。
+            for cand in ('%04d' % k, '%04db' % k, str(k), str(k) + 'b'):
                 if cand in ids:
                     out.append({'name': prefix() + 'k' + cand, 'k': cand,
                                 'status': None, 'tid': ids.get(cand),
