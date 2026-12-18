@@ -71,6 +71,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cap', type=int, default=10, help='平台在飞上限（本次最多再投多少）')
     ap.add_argument('--max', type=int, default=20)
+    ap.add_argument('--no-claim', action='store_true')
     a = ap.parse_args()
 
     ids = json.load(open(IDS)) if os.path.exists(IDS) else {}
@@ -134,6 +135,8 @@ def main():
               open(OUT, 'w'), indent=1)
     # 把本次待办并入认领表（union），别的 worker 会据此避让
     try:
+        if a.no_claim:
+            raise StopIteration
         cpath = os.path.join(WD, 'local_claims_grp17.json')
         cur = {}
         if os.path.exists(cpath):
