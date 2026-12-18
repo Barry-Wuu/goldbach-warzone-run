@@ -55,6 +55,29 @@ D:/B++/Py313/python.exe D:/B++/WorkBuddy/ci_repo/warzone.py <B0> --label s52
 实测每 8 分钟出 3–4 个 ACCEPTED。把 CI 并发改成 25 不会更快，只会让 25 个 1MB 文件
 同时砸向平台触发 `ERROR: Verification timed out after 300s`。
 
+## 别只等 CI：本地也能跑 chunk（任何 agent / 会话都可以）
+
+GitHub Actions 只是执行器之一：账号同时能跑的 job 数有限（经常一堆 run 在排队等 runner），
+而平台 `/verify` 队列才是最终瓶颈。所以看到本仓库的 agent 不必等 fleet 串行发 workflow——
+只要拿到 `P2M_API_KEY`，直接在本机跑同一份 pipeline，和 CI 并行抢平台验证队列：
+
+```bash
+cd <repo>
+export P2M_API_KEY=p2m_...                   # 与仓库 secret 同一个 key
+python3 p2m_chunk_pipeline_sNN.py <chunk>    # 例: python3 p2m_chunk_pipeline_s63.py 1586
+```
+
+- **前提**：该 link 的 `chunk_nodes_sNN.json` + `p2m_chunk_pipeline_sNN.py` 已在仓库（sNN 的 workflow 已入仓库），
+  chunk 节点已建立（`/theorems?q=grp23_k<chunk>` 可查），且该 link 的 sketch 已 `SKETCH_ACCEPTED`。
+- **依赖**：Python 3 + `numpy` + `sympy`（`p2m_fastfactor.py` 运行期会替换 sympy 的 isprime/factorint）。
+- **资源**：单个 chunk 的证书阶段 4 线程吃满 4 核约 40s（emit ~4s，solution ~1015 KB），之后全是等平台 `/verify`。
+  等待验证时不占 CPU，**单机建议同时跑 2–4 个 chunk 进程**；再多也不会更快（平台验证并发 ~5）。
+- **状态**：state 落在 `state/sNNc<chunk>.json`，块证书缓存在 `p2m_block_<B>_walk23.json`，可断点续跑；
+  节点已 `Proved` 的 chunk 会被 stage 0 直接跳过。
+- **别和 CI 打架**：本地开跑的 link，就让 fleet 不要再 dispatch 同一 link（或反过来），
+  否则两边会给同一个 chunk 各提一份 solution，白烧平台验证配额。
+- 本地 state 是临时的：提交 `ACCEPTED` 后平台节点就会变 Proved，其他执行器（CI）自动跳过，无需回传。
+
 ## 战区现状
 
 | 战区 | 区块 | 状态 |
