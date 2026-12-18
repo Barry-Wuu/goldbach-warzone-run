@@ -39,6 +39,19 @@ def remaining_chunks():
         pass
     if not ids:
         return 0
+    # 已证缓存入库后（proved_cache_<grp>.json 由 dispatch 每轮写入），
+    # 续跑不必再逐个查 2000 个 chunk 的状态 —— 实测那要 200-400s，
+    # 而这一段正好卡在「上一轮结束 → 下一轮开始」的接缝上。
+    cache_path = os.path.join(WD, os.environ.get('P2M_PROVED_CACHE',
+                                                 'proved_cache_%s.json' % grp))
+    try:
+        cache = json.load(open(cache_path))
+    except Exception:
+        cache = {}
+    if cache:
+        left = [k for k in ids if k not in cache]
+        log('已证缓存 %d 条，待证 %d 个（未逐查平台）' % (len(cache), len(left)))
+        return len(left)
     # 区块索引（按区间标题检索建立）：已证区块不再计数。
     # 索引里同一区间可能有多个平行节点（v2 变体等），任一 Proved 即算已证。
     bidx = {}
