@@ -38,7 +38,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAX_CHUNKS: ${{ inputs.max_chunks }}
         run: |
-          python p2m_sweep.py --sketch-only
+          python p2m_sweep.py --sketch-only --parent-tid 390b5df4-765f-5de4-ace9-4b009ecd28f6
           python p2m_dispatch.py --cap 16 --max "${MAX_CHUNKS:-12}" --github-output
 
       - name: Parent reduction
