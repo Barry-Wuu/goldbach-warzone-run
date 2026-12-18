@@ -13,12 +13,13 @@
 | p2m_tpl_ext3.lean | 455858 | OK | 5 | 2 |
 | p2m_parent_31e4d07c-de0f-585b-8b79-006d762e1b7d.lean | 23564 | OK | 82 | 81 |
 | p2m_parent_grp17.lean | 23564 | OK | 82 | 81 |
+| Def_GoldbachSieve.lean | 753 | OK | 3 | 1 |
 
 ## 命中汇总
 
 | 类别 | 次数 | 首个例子 |
 | --- | ---: | --- |
-| forbidden_token | 9 | p2m_sol_chunk_52662080.lean:6 `set_option` |
+| forbidden_token | 10 | p2m_sol_chunk_52662080.lean:6 `set_option` |
 | import_not_allowed | 167 | p2m_sol_chunk_52662080.lean:5 `Definitions.Def_GoldbachSieve` | 需在对方仓库本地重建该定义，或改写命题
 
 ## 逐条明细
@@ -139,6 +140,10 @@
 - 第 40 行：import_not_allowed `Theorems.Thm_Richstein2001_segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_s38` 需在对方仓库本地重建该定义，或改写命题
 - 第 41 行：import_not_allowed `Theorems.Thm_Richstein2001_segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp17_s39` 需在对方仓库本地重建该定义，或改写命题
 - ... 其余 41 处同类命中
+
+### Def_GoldbachSieve.lean
+
+- 第 5 行：forbidden_token `set_option`
 
 ## 结论
 
