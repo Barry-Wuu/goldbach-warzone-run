@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""自续跑：判断战区是否还有活，若有就派发下一轮 sweep。
+
+为什么需要它：GitHub 的 schedule(cron) 在这个仓库上从未触发过一次
+（事件统计为 0），所以战区清扫只能靠 workflow_dispatch 手动推进。
+与其依赖平台调度，不如让 CI 自己在上一轮结束后派发下一轮，形成闭环。
+
+安全阀：
+  * 只有「还有未证 chunk」才续跑；战区清空后自然停止，不会无限循环。
+  * 每次续跑都写一行计数到 state/rechain_log.json，异常时可审计。
+  * 派发用 GITHUB_TOKEN（仓库 secret），失败只记日志不阻塞。
+"""
+import json, os, sys, time, urllib.request, urllib.error
+
+WD = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, WD)
+from p2m_ci_api import g
+
+GH = 'https://api.github.com'
+REPO = 'Barry-Wuu/goldbach-warzone-run'
+
+
+def log(*a):
+    print('[rechain %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def remaining_chunks():
+    """统计仍需证的 chunk 数（Open 且区块未被证过）。"""
+    ids_file = os.environ.get('P2M_IDS_FILE', 'all_grp17_ids.json')
+    links_file = os.environ.get('P2M_LINKS_FILE', 'open_links_grp17.json')
+    grp = os.environ.get('P2M_GRP', 'grp17')
+    base = int(os.environ.get('P2M_GRPBASE', '52640000'))
+    chunk = 20
+    ids = {}
+    try:
+        ids = json.load(open(os.path.join(WD, ids_file)))
+    except Exception:
+        pass
+    if not ids:
+        return 0
+    # 区块索引：已证区块不再计数
+    proved = {}
+    try:
+        import p2m_block_guard as BG
+        _idx, proved = BG.load_index(os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
+    except Exception as e:
+        log('block index unavailable: %r' % (e,))
+    from concurrent.futures import ThreadPoolExecutor
+
+    def q(kv):
+        k, tid = kv
+        try:
+            return k, g('/theorems/' + tid).get('status')
+        except Exception:
+            return k, None
+
+    opens = 0
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for k, st in ex.map(q, list(ids.items())):
+            if st != 'Open':
+                continue
+            try:
+                n = int(str(k).rstrip('b'))
+            except ValueError:
+                continue
+            blo = base + (n - 1) * chunk
+            if proved:
+                import p2m_block_guard as BG2
+                covered, _cname = BG2.covered_by_proved(proved, blo, blo + chunk)
+                if covered:
+                    continue
+            opens += 1
+    return opens
+
+
+def dispatch(workflow, inputs=None):
+    tok = os.environ.get('GITHUB_TOKEN', '').strip()
+    if not tok:
+        log('no GITHUB_TOKEN, skip dispatch')
+        return False
+    body = json.dumps({'ref': 'main', 'inputs': inputs or {}}).encode()
+    req = urllib.request.Request(
+        '%s/repos/%s/actions/workflows/%s/dispatches' % (GH, REPO, workflow),
+        data=body, method='POST',
+        headers={'User-Agent': 'x', 'Authorization': 'Bearer ' + tok,
+                 'Accept': 'application/vnd.github+json'})
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+        log('dispatch %s HTTP %s' % (workflow, r.status))
+        return True
+    except urllib.error.HTTPError as e:
+        log('dispatch FAIL %s: %s' % (e.code, e.read().decode()[:200]))
+        return False
+    except Exception as e:
+        log('dispatch EXC: %r' % (e,))
+        return False
+
+
+def main():
+    wf = os.environ.get('P2M_WORKFLOW', 'sweep-grp19.yml')
+    n = remaining_chunks()
+    log('remaining chunks: %d' % n)
+    st_dir = os.path.join(WD, 'state')
+    os.makedirs(st_dir, exist_ok=True)
+    log_path = os.path.join(st_dir, 'rechain_log.json')
+    hist = []
+    try:
+        hist = json.load(open(log_path))
+    except Exception:
+        hist = []
+    hist.append({'at': time.time(), 'remaining': n})
+    hist = hist[-200:]
+    try:
+        json.dump(hist, open(log_path, 'w'), indent=1)
+    except Exception:
+        pass
+    if n <= 0:
+        log('no work left, stop chaining')
+        return 0
+    if not dispatch(wf, {'max_chunks': os.environ.get('P2M_MAX_CHUNKS', '12')}):
+        return 1
+    log('chained next run of %s (remaining %d)' % (wf, n))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
