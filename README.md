@@ -569,13 +569,13 @@ python p2m_zone_tree_scan.py --parent-tid 01dbf0b6-9c96-5b8d-b5d8-afd9af6c2f5b -
 `PATCH /theorems/<tid>` 设 `deprecated_at` 弃用；已证的 plain 节点未受影响（复核 Proved、
 `deprecated_at=None`）。
 
-### part_3 全部 25 个战区的真实状态（分解树口径，2026-12-18 18:20）
+### part_3 全部 25 个战区的真实状态（2026-12-18 21:00 更新）
 
 | 状态 | 战区 |
 |---|---|
 | 收官（父 Proved + 归约 ACCEPTED） | grp01, grp02, grp11, grp13, grp15, grp17, grp18, grp19, grp20, grp21, grp22, grp23, grp24, grp25 |
+| 收官（父 Proved；归约 SKETCH_ACCEPTED，本会话提交） | grp03（2026-12-18 20:39） |
 | 父 Open，link 全 Proved、chunk 全 Proved（缺最后归约） | grp16（80 link 中 42 Proved / 38 Open，chunk 1050/1050 全 Proved） |
-| 父 Open，link 部分已证、chunk 部分已证 | grp03（link 48/80 已证：s01-s50 连续；chunk 1346/2000 已证，k1347 起 654 个连节点都没建） |
 | 父 Open，link 层为空 | grp04, grp05, grp06, grp07, grp08, grp09, grp10, grp12, grp14 |
 
 part_2 全部 25 个战区：父节点全 Proved，归约证明全 ACCEPTED。
