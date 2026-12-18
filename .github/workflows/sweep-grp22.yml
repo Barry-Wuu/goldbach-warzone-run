@@ -12,23 +12,26 @@ on:
 
 concurrency:
   group: sweep-grp22
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   P2M_GRP: grp22
   P2M_PART: part_3
-  P2M_GRPBASE: '52720000'
+  P2M_GRPBASE: '52840000'
   P2M_IDS_FILE: all_grp22_ids.json
   P2M_PLAN_FILE: chunk_plan_grp22.json
   P2M_LINKS_FILE: grp22_open_links.json
   P2M_CLAIMS_FILE: local_claims_grp22.json
+  P2M_ZONE_COUNT: '2000'
+  P2M_BLOCK_INDEX: block_index_grp22.json
 
 jobs:
   sweep:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: write
+      actions: write
     outputs:
       matrix: ${{ steps.s.outputs.matrix }}
     steps:
@@ -54,13 +57,13 @@ jobs:
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          python p2m_parent_proof.py --parents-file parent_tids_grp22.json --submit || true
+          python p2m_parent_proof.py --parents-file parent_tids_grp20.json --submit || true
 
       - name: Commit refreshed registry
         run: |
           git config user.name  'prove2me-bot'
           git config user.email 'bot@prove2me.local'
-          git add all_grp22_ids.json chunk_plan_grp22.json grp22_open_links.json plan_run.json local_claims_grp22.json || true
+          git add all_grp22_ids.json chunk_plan_grp22.json grp22_open_links.json plan_run.json local_claims_grp22.json block_index_grp22.json || true
           git diff --staged --quiet || (git commit -m 'sweep: refresh grp22 chunk registry' && (git push || echo 'push failed (non-fatal)'))
 
   chunk:
@@ -101,3 +104,29 @@ jobs:
           name: state-${{ matrix.key }}
           path: state/
           if-no-files-found: ignore
+
+  rechain:
+    needs: [sweep, chunk]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy
+
+      - name: Chain next round
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          P2M_WORKFLOW: sweep-grp22.yml
+        run: |
+          python p2m_rechain.py || true
