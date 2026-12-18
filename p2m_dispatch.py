@@ -169,27 +169,27 @@ def main():
     todo = []
     # 区块级守卫：同区间的兄弟节点可能已 Proved（例如 grp20_v2_* 变体）。
     # 派发前先查区块索引，已证区块一律不派 —— 重复证明白占平台核验额度。
-    guard_proved = {}
-    guard_links = os.environ.get('P2M_GUARD_LINKS', '')
-    if guard_links and os.path.exists(guard_links):
-        try:
-            import p2m_block_guard as BG
-            _idx, guard_proved = BG.load_index(os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
-            log('block guard: %d 个已证区块载入' % len(guard_proved))
-        except Exception as e:
-            log('block guard unavailable: %r' % (e,))
+    # 区块级守卫：按**区间标题检索**建立的索引（p2m_block_search）。
+    # 同一段区块可能已有别的（平行）节点被证过，派发前先核对，避免重复证明。
+    guard_idx = {}
+    try:
+        import p2m_block_search as BS
+        guard_idx = BS.load(os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
+        log('block guard: %d 个区间索引载入' % len(guard_idx))
+    except Exception as e:
+        log('block guard unavailable: %r' % (e,))
     for k, tid in ids.items():
         st = st_map.get(k)
         if st != 'Open':
             continue
-        if guard_proved:
+        if guard_idx:
             try:
                 n0 = int(k.rstrip('b'))
             except ValueError:
                 n0 = 0
             if n0:
                 blo = GRPBASE + (n0 - 1) * CHUNK
-                covered, cname = BG.covered_by_proved(guard_proved, blo, blo + CHUNK)
+                covered, cname = BS.covered_by_proved(guard_idx, blo, CHUNK)
                 if covered:
                     log('%s 区块 [%d,%d) 已由 %s 证过，跳过派发' % (k, blo, blo + CHUNK, cname))
                     continue
