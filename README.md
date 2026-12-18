@@ -521,6 +521,32 @@ CI 首轮把 **同一批 12 个 chunk 重复提交了 4 次**。根因是索引�
 
 核验用的是**分解树口径**（`p2m_zone_tree_scan.py`，新工具，7 秒扫完 2080 节点）：
 
+### grp11 的 CI 也已上线并验证收官自停
+
+```bash
+python p2m_zone_tree_scan.py --parent-tid 01dbf0b6-9c96-5b8d-b5d8-afd9af6c2f5b --zone grp11
+```
+
+```
+50291728748 sweep-grp11  sweep success + chunk skipped + rechain success
+50291748444 sweep-grp11  sweep success + chunk skipped + rechain success
+```
+
+`p2m_sweep.py` 新增 `--parent-tid`：做分解树交叉校验，**父节点已 Proved 就不派工**，
+输出空矩阵。于是已收官的战区常驻 CI 也不会白吃平台核验额度 ——
+这是 2026-12-18 那次误判事故的根治点。
+
+### grp11 的仓库文件（已推送）
+
+| 文件 | 内容 |
+|---|---|
+| `parent_tids_grp11.json` | 父节点 tid |
+| `grp11_all_links.json` / `grp11_open_links.json` | 80 个 link tid / 未证 link（当前为空） |
+| `all_grp11_ids.json` / `chunk_plan_grp11.json` | 2000 个 chunk 的 tid 与计划表 |
+| `block_index_grp11.json` | 2000 区间真值索引 |
+| `.github/workflows/sweep-grp11.yml` | 常驻工作流（含收官自停） |
+
+
 ```bash
 python p2m_zone_tree_scan.py --parent-tid 01dbf0b6-9c96-5b8d-b5d8-afd9af6c2f5b --zone grp11
 ```
