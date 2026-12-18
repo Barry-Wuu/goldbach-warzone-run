@@ -15,6 +15,16 @@
 分工（避免每个并行 job 都做上千次请求）：
   * sweep 阶段：refresh_index() 重建索引并落盘（唯一做重活的地方）
   * chunk 阶段：load_index() 只读缓存做判断，O(1) 无网络
+
+**为什么本守卫坚持走分解树，而不用 /theorems 检索（2026-12-18 事故）：**
+  曾用区间标题检索判断 grp11 战区「平台空白」，结论完全错误 —— 该战区当时已
+  100% 证完（2000 chunk + 80 link 全 Proved）。根因是检索的三个坑：
+    * 长查询串（完整 theorem_name）分词后不匹配，返回 0 条；
+    * 每页硬上限 100 条且按相关度排序，substring 过滤会大面积漏检；
+    * 索引是快照，滞后于平台发布。
+  分解树是权威来源：节点被 sketch 引用后就挂在树上，不受检索排序与分词影响。
+  另见 p2m_zone_tree_scan.py（战区级普查，7 秒扫完 2080 节点）与
+  p2m_block_search.py 顶部的坑位说明。
 """
 import json, os, re, sys
 from concurrent.futures import ThreadPoolExecutor
