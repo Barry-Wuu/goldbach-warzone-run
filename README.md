@@ -62,6 +62,8 @@ D:/B++/Py313/python.exe D:/B++/WorkBuddy/ci_repo/warzone.py <B0> --label s52
 | s41 | 52900000–52900499 | ✅ Proved |
 | s48 | 52903500–52903999 | ✅ Proved |
 | s51 | 52905000–52905499 | ✅ Proved |
+| grp20 s31–s42, s44, s46, s66–s69 | 52760000–52799999 子段 | ✅ Proved（2026-12-18） |
+| grp20 s30, s43, s45, s47–s65, s70–s80 | 同上 | 🚧 收尾中 |
 
 ### grp20（52760000–52799999，80 个战区）
 
@@ -70,17 +72,14 @@ grp20 的 chunk 命名是 `..._part_3_grp20_kNNNN`，第 s 个战区 = k 编号
 通用 pipeline `p2m_chunk_pipeline_gen.py` + `chunk_plan.json` 已支持 grp20，
 `chunks-grp20.yml` 接受 `chunks` 输入（plan key 的 JSON 数组），建议每批 150 个。
 
-## 用时优化（2026-12-17）
+## 优化与整合
 
-1. **修复致命 bug**：`p2m_chunk_pipeline_gen.py` 在 `log('start B0=%d range=[%d,%d)')`
-   只传了 2 个参数（format 需要 3 个），任何 grp17/grp20 的 job 都在第 1 秒
-   `TypeError` 失败。已改为 `(B0, B0, B0 + NB)`。
-2. **并行证书生成**：`certs_parallel()` 用线程池对 20 个块并发起子进程
-   （`P2M_CERT_WORKERS`，CI workflow 设 4）。单块 ~40s → 20 块从 ~14min 降到 ~5min，
-   每 job 端到端 14min → ~9min。位级回归（`p2m_pack_tight23.py` 的 decode roundtrip
-   与 walk 断言）保持原样，正确性自校验。
-3. **轮询缩短**：verify 轮询 15s → 10s。
-4. **证书缓存**：`p2m_block_<B>_walk23.json` 存在即跳过重算（原逻辑已在，保留）。
+加速实现、实测数据、plan 隔离约定、战法要点，统一见 **[OPTIMIZATIONS.md](OPTIMIZATIONS.md)**
+（原 `OPTIMIZATIONS_grp17.md` / `OPTIMIZATIONS_grp23.md` 已合并进去）。
+
+要点：`p2m_fastfactor.py` + `p2m_gen_fast.py` + `p2m_block_cover_fast.py`
+（产物逐字节一致），`p2m_chunk_pipeline_fast.py` 做 4 路并行，证书阶段 ~5.8×；
+grp20 走 `chunks-grp20.yml` + `chunk_plan.json`。
 
 ---
 
