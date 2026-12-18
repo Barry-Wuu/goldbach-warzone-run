@@ -27,6 +27,7 @@ env:
   P2M_ZONE_COUNT: '2000'
   P2M_BLOCK_INDEX: block_index_grp03.json
   P2M_BUSY_WORKFLOW: sweep-grp03.yml
+  P2M_PARENT_TID: 5c2dee28-e9e4-5bb8-9e56-02fa764316bb
 
 jobs:
   sweep:
