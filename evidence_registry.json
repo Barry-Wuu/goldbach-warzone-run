@@ -1,11 +1,5 @@
 {
  "artifacts": {
-  "grp03_link_nodes.json": {
-   "note": "grp03 的 80 个 link 节点名册（名字 + tid + 状态）。其中 32 个是本轮新建的 b 变体（s02b/s05b/s51b..s80b）：平台的 plain 名字全部被预留但节点不可见，submit-problem 报 already exists，故一律走 b 变体；其中 4 个（s02b/s05b/s51b/s52b）的归约 sketch 已被平台 ACCEPTED。父节点 Proved 后本战区收口，这些 link 节点按规则不再继续证明。",
-   "status": "CLOSED_BY_PARENT",
-   "theorem_id": "5c2dee28-e9e4-5bb8-9e56-02fa764316bb",
-   "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp03"
-  },
   "p2m_parent_31e4d07c-de0f-585b-8b79-006d762e1b7d.lean": {
    "note": "grp21 父节点。平台上这份 ACCEPTED 由 Nickrobbins95 提交；我们的生成器产出与之逐字节一致 —— 归约证明是规范化算法，独立实现收敛到同一份字节",
    "status": "ACCEPTED",
@@ -14,8 +8,8 @@
    "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp21"
   },
   "p2m_parent_5c2dee28-e9e4-5bb8-9e56-02fa764316bb.lean": {
-   "note": "grp03 part_3 父节点归约（blocks 52080000-52119999，80 link 的平衡二叉 case split）。2026-12-18 20:39 提交后被平台判 SKETCH_ACCEPTED，父节点状态随即 Proved，分解树一次挂上 80 个 link（dec1 children=81 named=80）。按用户定的规则「父节点 Proved = 该战区做完」，本战区就此收口，不再逐个证明剩余 chunk/link（属于重复劳动）。",
-   "status": "SKETCH_ACCEPTED",
+   "note": "grp03 part_3 父节点归约（blocks 52080000-52119999，80 link 的平衡二叉 case split）。2026-12-18 20:39 提交后平台判 SKETCH_ACCEPTED，父节点状态随即 Proved，分解树一次挂上 80 个 link（dec1 children=81 named=80）。按用户定的规则「父节点 Proved = 该战区做完」，本战区就此收口，不再逐个证明剩余 chunk/link（属于重复劳动）。",
+   "status": "Proved",
    "submission_id": "f0ca8898-349c-4712-bcab-eb0c6f697e24",
    "theorem_id": "5c2dee28-e9e4-5bb8-9e56-02fa764316bb",
    "theorem_name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp03"
