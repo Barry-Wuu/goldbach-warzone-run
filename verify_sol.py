@@ -115,6 +115,12 @@ def main():
     if m:
         PR_TIER = int(m.group(1))
     print('fOK: limit=%d pool_max=%d pr_tier=%d' % (F_LIMIT, POOL_MAX, PR_TIER))
+    # 命题结构自检：Lean 命题里的 /\ 后面必须换行，
+    # 否则会被 Python 续行吃掉，拼成一行 -> HDiv Prop 之类的 CE。
+    for pat in ('Nat.Prime) p /', '20000000) q /'):
+        if pat + chr(92) + chr(10) not in src:
+            print('  !! 命题结构损坏：%s 后面没有反斜杠+换行' % pat)
+            sys.exit(2)
     if PR_TIER <= POOL_MAX:
         print('  !! 素数池盲区：PR 层起点 %d <= 池上界 %d，'
               '落在两者之间的素数 fr 会被 fOK 判 false' % (PR_TIER, POOL_MAX))
