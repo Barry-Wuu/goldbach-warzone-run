@@ -138,7 +138,8 @@ def expected_chunks(label, tid, ids):
         m = re.search(r'_k(\d+[a-z]?)$', nm)
         if m:
             out.append({'name': nm, 'k': m.group(1), 'status': c.get('status'),
-                        'tid': c.get('theorem_id')})
+                        'tid': c.get('theorem_id'),
+                        'b0': GRPBASE + (int(m.group(1).rstrip('b')) - 1) * CHUNK})
     if len(out) != 25:
         out = []
         for i in range(25):
@@ -146,7 +147,8 @@ def expected_chunks(label, tid, ids):
             for cand in (str(k), str(k) + 'b'):
                 if cand in ids:
                     out.append({'name': prefix() + 'k' + cand, 'k': cand,
-                                'status': None, 'tid': ids.get(cand)})
+                                'status': None, 'tid': ids.get(cand),
+                                'b0': GRPBASE + (k - 1) * CHUNK})
                     break
     return out
 
@@ -160,7 +162,15 @@ def proved_cache():
 
 
 def chunk_status(items):
-    """取 chunk 状态：先查已证缓存，缺的并发问平台。"""
+    """取 chunk 状态。
+
+    关键：判定「已证」不能只看 plan 里那一个节点的 status。同一段区块在平台上
+    常有多份平行节点（grp20_v2_k1943 与 grp20_k1943），父节点的分解树只挂一份，
+    其余不在树里。只看单个节点会把对方已证的区块误判成待证，重复证明白吃核验额度。
+
+    所以除了查节点本身，还用**区间标题检索**（p2m_block_search）核对：
+    该区间是否已有别的 Proved 节点命中。命中则该 chunk 视为已证。
+    """
     cache = proved_cache()
     st = {}
     todo = []
@@ -182,6 +192,24 @@ def chunk_status(items):
         with ThreadPoolExecutor(max_workers=10) as ex:
             for k, s in ex.map(q, todo):
                 st[k] = s
+    # 区块级兜底：按区间标题检索，看这段区块是否已被别的（平行）节点证过。
+    # 命中就把该 chunk 视为已证，并在 items 上标注覆盖者名字。
+    try:
+        import p2m_block_search as BS
+        idx = BS.load(os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
+        if idx:
+            for it in items:
+                if st.get(it['k']) == 'Proved':
+                    continue
+                b0 = it.get('b0')
+                if b0 is None:
+                    continue
+                ok, cname = BS.covered_by_proved(idx, int(b0), CHUNK)
+                if ok:
+                    st[it['k']] = 'Proved'
+                    it['proved_by'] = cname
+    except Exception as e:
+        log('block search fallback failed: %r' % (e,))
     return st
 
 
@@ -225,8 +253,12 @@ def sketch_missing(links, ids):
         b0 = GRPBASE + (s - 1) * 500
         sketch = os.path.join(WD, 'p2m_sketch_%s_%s.lean' % (GRP, label))
         L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
+        # 若某 chunk 由别的（平行）节点证过，import 并调用那个已证的节点。
+        # 例如 grp20_k1943 仍是 Open，但 grp20_v2_k1943 已 Proved 且覆盖同一区间，
+        # 直接调用 v2 版本即可，不必重复证明。
         for it in items:
-            L.append('import Theorems.Thm_' + it['name'].replace('.', '_'))
+            it['use_name'] = it.get('proved_by') or it['name']
+            L.append('import Theorems.Thm_' + it['use_name'].replace('.', '_'))
         L += ['', 'set_option maxRecDepth 200000',
               'theorem solution (b : Nat) (hb : b < 400000001)',
               '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + 25 * CHUNK),
@@ -239,8 +271,10 @@ def sketch_missing(links, ids):
         ind = '  '
         for i in range(25):
             bound = b0 + (i + 1) * CHUNK
-            # 名字必须与 chunk 定理名逐字一致（grp19_k1851，不是 grp19_1851）
-            call = ('exact ' + items[i]['name'] + ' b hb (by omega) ')
+            # 名字必须与 chunk 定理名逐字一致（grp19_k1851，不是 grp19_1851）；
+            # 若该区间由平行节点证过，则调用那个已证的节点。
+            call = ('exact ' + items[i].get('use_name', items[i]['name']) +
+                    ' b hb (by omega) ')
             if i < 24:
                 L.append(ind + 'by_cases hk%d : b < %d' % (i, bound))
                 L.append(ind + '· ' + call + 'hk%d' % i)
@@ -300,16 +334,17 @@ def main():
     log('ids: %d' % len(ids))
 
     # 区块级索引：把「哪些区块已经被证过」落盘，供 dispatch 与 chunk job 复用。
-    # 平行节点（v2 变体 / b 变体 / 重建节点）会被同一区间归并，
-    # 任一兄弟节点 Proved 即视为该区块已证。
-    guard_links = os.environ.get('P2M_GUARD_LINKS', '')
-    if guard_links and os.path.exists(guard_links):
+    # 用**区间标题检索**（p2m_block_search）建立 —— 只有这样才能发现父节点
+    # 分解树之外的平行节点（grp20_v2_* 之类），否则会把对方已证的区块
+    # 误判成待证而重复证明。
+    zone_base = GRPBASE
+    zone_count = int(os.environ.get('P2M_ZONE_COUNT', '0') or 0)
+    if zone_count:
         try:
-            import p2m_block_guard as BG
-            gidx, gproved = BG.refresh_index(json.load(open(guard_links)),
-                                            os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'),
-                                            os.environ.get('P2M_PLAN_FILE', None))
-            log('block index: %d 区块，%d 已证' % (len(gidx), len(gproved)))
+            import p2m_block_search as BS
+            bidx, bstat = BS.build(GRP, zone_base, zone_count, CHUNK, 8,
+                                  os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
+            log('block index: %d 区间，%d 已证' % (bstat['total'], bstat['proved']))
         except Exception as e:
             log('block index failed: %r' % (e,))
 
