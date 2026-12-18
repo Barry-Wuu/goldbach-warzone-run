@@ -135,6 +135,24 @@ def main():
             ids[m.group(2) + (m.group(3) or '')] = tid
     log('发布后：link %d，chunk %d' % (len(links), len(ids)))
 
+    # link 的真实状态要现查（新节点刚建时一律记成 Open，实际可能已被 sketch 证掉）
+    from concurrent.futures import ThreadPoolExecutor
+
+    def q(lab):
+        rec = links.get(lab) or {}
+        try:
+            st = g('/theorems/%s' % rec.get('tid')).get('status')
+        except Exception:
+            st = None
+        return lab, st
+
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for lab, st in ex.map(q, sorted(links)):
+            if st:
+                links[lab]['status'] = st
+    nproved = sum(1 for v in links.values() if v.get('status') == 'Proved')
+    log('link 状态：%d/%d 已证' % (nproved, len(links)))
+
     # 4) 落盘
     plan = {}
     for k, tid in ids.items():
@@ -153,7 +171,8 @@ def main():
     json.dump({ZONE: PARENT_TID}, open(os.path.join(WD, 'parent_tids_%s.json' % ZONE), 'w'), indent=1)
     log('写出：ids=%d plan=%d links=%d open_links=%d' %
         (len(ids), len(plan), len(all_links), len(open_links)))
-    missing_link = ['s%02d' % s for s in range(1, NLINK + 1) if 's%02d' % s not in links]
+    missing_link = ['s%02d' % s for s in range(1, NLINK + 1)
+                   if not any(k == 's%02d' % s or k == 's%02db' % s for k in links)]
     log('link 仍缺：%s' % (missing_link or '无'))
     idset = set(ids)
     missing_chunk = [k for k in range(1, 2001)
