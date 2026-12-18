@@ -28,6 +28,8 @@ env:
   P2M_BLOCK_INDEX: block_index_grp04.json
   P2M_BUSY_WORKFLOW: sweep-grp04.yml
   P2M_PARENT_TID: 462d350d-abb0-53fa-aa27-3ddf5789cc66
+  # 认领表保留 3 小时：轮次加快后仓库提交可能撞车，认领过期会重复派工。
+  P2M_CLAIM_TTL: '10800'
 
 jobs:
   sweep:
@@ -67,7 +69,7 @@ jobs:
         run: |
           git config user.name  'prove2me-bot'
           git config user.email 'bot@prove2me.local'
-          git add all_grp04_ids.json chunk_plan_grp04.json grp04_open_links.json plan_run.json local_claims_grp04.json block_index_grp04.json || true
+          git add all_grp04_ids.json chunk_plan_grp04.json grp04_open_links.json plan_run.json local_claims_grp04.json block_index_grp04.json proved_cache_grp04.json || true
           git diff --staged --quiet || (git commit -m 'sweep: refresh grp04 chunk registry' && (git push || echo 'push failed (non-fatal)'))
 
   chunk:
