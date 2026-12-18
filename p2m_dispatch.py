@@ -99,12 +99,27 @@ def main():
                 st_map[k] = s
         log('补查 %d 个 chunk 状态' % len(missing[:400]))
 
+    # 跨会话避让：别的 worker（如本地工人）把认领写进仓库
+    claimed = {}
+    cpath = os.path.join(WD, 'local_claims_grp17.json')
+    if os.path.exists(cpath):
+        try:
+            claimed = json.load(open(cpath))
+        except Exception:
+            claimed = {}
+    now = time.time()
+    claimed = {k: v for k, v in claimed.items() if now - float(v.get('at', 0)) < 1800}
+    if claimed:
+        log('避让中（别的 worker 认领）：%s' % sorted(claimed))
+
     todo = []
     for k, tid in ids.items():
         st = st_map.get(k)
         if st != 'Open':
             continue
         if tid in inflight:
+            continue
+        if ('grp17_k%s' % k) in claimed:
             continue
         if fails.get(tid, 0) >= MAX_TRY:
             log('%s 已失败 %d 次，放弃' % (k, fails[tid]))
