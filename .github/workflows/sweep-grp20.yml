@@ -22,7 +22,7 @@ env:
   P2M_PLAN_FILE: chunk_plan_grp20.json
   P2M_LINKS_FILE: grp20_open_links.json
   P2M_CLAIMS_FILE: local_claims_grp20.json
-  P2M_GUARD_LINKS: grp20_all_links.json
+  P2M_ZONE_COUNT: '2000'
   P2M_BLOCK_INDEX: block_index_grp20.json
 
 jobs:
