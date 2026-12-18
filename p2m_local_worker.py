@@ -112,6 +112,7 @@ def main():
     ap.add_argument('--rounds', type=int, default=3)
     ap.add_argument('--max-per-round', type=int, default=6)
     ap.add_argument('--submit', action='store_true')
+    ap.add_argument('--from-end', action='store_true', help='从计划队尾取任务，避开 CI 抢同一批')
     ap.add_argument('--wait-verdict', type=int, default=0)
     ap.add_argument('--state', default='')
     a = ap.parse_args()
@@ -134,7 +135,9 @@ def main():
         if rec.get('status') == 'PENDING' and rec.get('sid'):
             continue
         todo.append((key, e))
-    log('待办 %d 个 chunk' % len(todo))
+    if a.from_end:
+        todo = todo[::-1]
+    log('待办 %d 个 chunk（%s）' % (len(todo), '从队尾取' if a.from_end else '从头取'))
 
     for rnd in range(a.rounds):
         if not todo:
@@ -161,6 +164,16 @@ def main():
             log('%s build %s（%.0fs, %s bytes）' % (key, msg, time.time() - t0, nb))
             if not ok:
                 st[key] = {'status': 'BUILD_FAIL', 'msg': msg[:200]}
+                continue
+            # 构建期间（3.8 分钟）CI 可能已经提交了同一个 chunk -> 再查一次平台
+            try:
+                subs2 = g('/theorems/%s/submissions?limit=5' % tid).get('submissions') or []
+            except Exception:
+                subs2 = []
+            if any(x.get('status') in ('PENDING', 'ACCEPTED', 'SKETCH_ACCEPTED') for x in subs2):
+                log('%s 平台已有提交（%s），本地不重复交' % (key, [x.get('status') for x in subs2][:1]))
+                st[key] = {'status': 'ACCEPTED' if any(x.get('status') in ('ACCEPTED', 'SKETCH_ACCEPTED') for x in subs2) else 'PENDING', 'b0': b0, 'tid': tid}
+                cleanup(b0)
                 continue
             sol = os.path.join(WD, 'p2m_sol_chunk_%d.lean' % b0)
             if a.submit:
