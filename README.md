@@ -55,29 +55,6 @@ D:/B++/Py313/python.exe D:/B++/WorkBuddy/ci_repo/warzone.py <B0> --label s52
 实测每 8 分钟出 3–4 个 ACCEPTED。把 CI 并发改成 25 不会更快，只会让 25 个 1MB 文件
 同时砸向平台触发 `ERROR: Verification timed out after 300s`。
 
-## 别只等 CI：本地也能跑 chunk（任何 agent / 会话都可以）
-
-GitHub Actions 只是执行器之一：账号同时能跑的 job 数有限（经常一堆 run 在排队等 runner），
-而平台 `/verify` 队列才是最终瓶颈。所以看到本仓库的 agent 不必等 fleet 串行发 workflow——
-只要拿到 `P2M_API_KEY`，直接在本机跑同一份 pipeline，和 CI 并行抢平台验证队列：
-
-```bash
-cd <repo>
-export P2M_API_KEY=p2m_...                   # 与仓库 secret 同一个 key
-python3 p2m_chunk_pipeline_sNN.py <chunk>    # 例: python3 p2m_chunk_pipeline_s63.py 1586
-```
-
-- **前提**：该 link 的 `chunk_nodes_sNN.json` + `p2m_chunk_pipeline_sNN.py` 已在仓库（sNN 的 workflow 已入仓库），
-  chunk 节点已建立（`/theorems?q=grp23_k<chunk>` 可查），且该 link 的 sketch 已 `SKETCH_ACCEPTED`。
-- **依赖**：Python 3 + `numpy` + `sympy`（`p2m_fastfactor.py` 运行期会替换 sympy 的 isprime/factorint）。
-- **资源**：单个 chunk 的证书阶段 4 线程吃满 4 核约 40s（emit ~4s，solution ~1015 KB），之后全是等平台 `/verify`。
-  等待验证时不占 CPU，**单机建议同时跑 2–4 个 chunk 进程**；再多也不会更快（平台验证并发 ~5）。
-- **状态**：state 落在 `state/sNNc<chunk>.json`，块证书缓存在 `p2m_block_<B>_walk23.json`，可断点续跑；
-  节点已 `Proved` 的 chunk 会被 stage 0 直接跳过。
-- **别和 CI 打架**：本地开跑的 link，就让 fleet 不要再 dispatch 同一 link（或反过来），
-  否则两边会给同一个 chunk 各提一份 solution，白烧平台验证配额。
-- 本地 state 是临时的：提交 `ACCEPTED` 后平台节点就会变 Proved，其他执行器（CI）自动跳过，无需回传。
-
 ## 战区现状
 
 | 战区 | 区块 | 状态 |
@@ -85,24 +62,7 @@ python3 p2m_chunk_pipeline_sNN.py <chunk>    # 例: python3 p2m_chunk_pipeline_s
 | s41 | 52900000–52900499 | ✅ Proved |
 | s48 | 52903500–52903999 | ✅ Proved |
 | s51 | 52905000–52905499 | ✅ Proved |
-| grp20 s31–s42, s44, s46, s66–s69 | 52760000–52799999 子段 | ✅ Proved（2026-12-18） |
-| grp20 s30, s43, s45, s47–s65, s70–s80 | 同上 | 🚧 收尾中 |
-
-### grp20（52760000–52799999，80 个战区）
-
-grp20 的 chunk 命名是 `..._part_3_grp20_kNNNN`，第 s 个战区 = k 编号
-`(s-1)*25+1 .. s*25`，第 k 个 chunk 的起始块 `b0 = 52760000 + (k-1)*20`。
-通用 pipeline `p2m_chunk_pipeline_gen.py` + `chunk_plan.json` 已支持 grp20，
-`chunks-grp20.yml` 接受 `chunks` 输入（plan key 的 JSON 数组），建议每批 150 个。
-
-## 优化与整合
-
-加速实现、实测数据、plan 隔离约定、战法要点，统一见 **[OPTIMIZATIONS.md](OPTIMIZATIONS.md)**
-（原 `OPTIMIZATIONS_grp17.md` / `OPTIMIZATIONS_grp23.md` 已合并进去）。
-
-要点：`p2m_fastfactor.py` + `p2m_gen_fast.py` + `p2m_block_cover_fast.py`
-（产物逐字节一致），`p2m_chunk_pipeline_fast.py` 做 4 路并行，证书阶段 ~5.8×；
-grp20 走 `chunks-grp20.yml` + `chunk_plan.json`。
+| **grp17** | **52640000–52679999（80 link × 25 chunk = 2000 chunk）** | **✅ Proved（943/943 chunk、80/80 link、父节点 grp17 也 Proved）** |
 
 ---
 
@@ -123,6 +83,13 @@ grp20 走 `chunks-grp20.yml` + `chunk_plan.json`。
 | `chunk_nodes_sNN.json` | 25 个 chunk 节点映射（**key 用短名**，见坑位 1） |
 | `p2m_seg_sim.py` | 位级模拟器（stepOK / certOK / seg 回放验证） |
 | `check_newfok2.py` | ext2 框架的 fOK 模型 + 20 块回放 |
+| `p2m_tpl_ext3.lean` | **扩展框架 v3**：PR 池 42112#、fOK 上限 1773504768（=42113²−1）、`205!` 层（消掉素数池盲区） |
+| `p2m_mk_tpl_ext3.py` | 由 ext2 模板自动生成 ext3（可复现，12+3 处改动逐条硬校验） |
+| `emit_cover20_tight_ext3.py` | ext3 版 emit（位布局与 ext2 完全一致，只换模板） |
+| `p2m_parent_proof.py` | **grp 级父节点的 reduction proof 生成/提交**：80 路平衡二叉 case split |
+| `p2m_dispatch.py` + `.github/workflows/sweep-grp17.yml` | **自转调度器**：cron 每 3 分钟自动挑待办、动态矩阵、跨会话认领避让 |
+| `verify_sol.py` | **独立回放校验器**：精确复刻 Lean 的 fOK / certOK / seg / finOK，投递前本地全量重放 |
+| `OPTIMIZATIONS_grp17.md` | grp17 战区的完整提速/自转/ext3 改造记录与坑位清单 |
 | `push_files.py` | 通过 contents API 推文件到本仓库 |
 | `job_log.py` / `job_err.py` | 抓 CI job 日志 / 抽取错误段 |
 
@@ -229,13 +196,3 @@ python -c "..."   # GET /theorems/<id>
 
 本地同源副本在 `D:/B++/WorkBuddy/ci_repo/`，与仓库 `main` 分支内容一致
 （本地是工作副本，改动需 `push_files.py` 同步到远端）。
-
----
-
-## grp17 战区提速改造（快分解 + 并行 + 回放校验）
-
-见 [OPTIMIZATIONS_grp17.md](OPTIMIZATIONS_grp17.md)：
-- `p2m_fastfactor.py`：纯 Python 素性/因子分解，替代 sympy，证书阶段 4.3x 提速
-- `p2m_chunk_pipeline_fast.py`：20 块并行 + 快分解
-- `verify_sol.py`：独立回放校验器（掩码覆盖/证书阶条件/finOK）
-- `chunk_plan_grp17.json`：本战区计划表（别用 chunk_plan.json，会与 grp20 撞名）
