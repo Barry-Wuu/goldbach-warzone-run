@@ -2,7 +2,33 @@
 
 > 针对"每会话 4 核吗？能同时开多个会话吗？开满后多久算完 grp14 证书？"
 
+## ⚡ 实测更新（2026-12-19 07:5x CST）——已用真实 token 开跑
+
+用户提供了 Kaggle API token（`KGAT_`，账号 `wubarry`），已实际登录并开跑：
+
+- **探测 notebook 完全跑通**：Kaggle 能 raw 拉脚本、import（Python 3.13）、
+  调 prove2.me API（status 返回 Proved）、抽样进度正常。证明整条链路可用。
+- **实测硬上限：免费账号同时最多 5 个 batch CPU 会话**（推第 6 个时报错
+  `Maximum batch CPU session count of 5 reached`）。**官方从未公布这个数字**，
+  这是实测得出——推翻了下面"社区实测可多开"的模糊说法。
+- **已推送并运行 5 个 worker**（`grp14-cert-worker-s0o6` … `s4o6`，
+  各 `-t 41400` = 11.5h），全部 `KernelWorkerStatus.RUNNING`，**即 5×4 = 20 核开满**。
+- 分片配置：5 个 worker 按 `sum(ord(c)) % 5` 各领 1/5 的 chunk，互不重复；
+  第 6 份 `s5o6` 作备胎（某会话结束/失败后补位），本地已构建未推。
+- **P2M key 内嵌在 private notebook 源码**（CLI 无法建 Kaggle Secret 的折中；
+  private + 勿 fork）。
+- 进度：开跑前后抽样 540 → 570 Proved（Kaggle 刚开始贡献）。
+
+**修正后的开满估算（5 会话 = 20 核 + 本地 5 核）**：剩 ~1430 chunk，
+按每会话有效 50/60/70% × 103 chunk/h + 本地 94/h：
+合计约 402/464/527 chunk/h → **约 2.7–3.6h 交完**（中位 ~3h）。与下表 6 会话量级相近，
+因为上限卡在 5 而非 6，且下方系数本就保守。
+
+---
+
 ## 1. 核数与并发会话（先回答事实）
+
+> 注：下表中"并发上限"一栏已被上方实测更新修正为 **5 个会话硬上限**。
 
 | 问题 | 结论 | 依据 |
 |---|---|---|
