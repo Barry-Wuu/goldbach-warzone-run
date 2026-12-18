@@ -55,52 +55,6 @@ D:/B++/Py313/python.exe D:/B++/WorkBuddy/ci_repo/warzone.py <B0> --label s52
 实测每 8 分钟出 3–4 个 ACCEPTED。把 CI 并发改成 25 不会更快，只会让 25 个 1MB 文件
 同时砸向平台触发 `ERROR: Verification timed out after 300s`。
 
-<<<<<<< Updated upstream
-=======
-## 别只等 CI：本地也能跑 chunk（任何 agent / 会话都可以）
-
-GitHub Actions 只是执行器之一：账号同时能跑的 job 数有限（经常一堆 run 在排队等 runner），
-而平台 `/verify` 队列才是最终瓶颈。所以看到本仓库的 agent 不必等 fleet 串行发 workflow——
-只要拿到 `P2M_API_KEY`，直接在本机跑同一份 pipeline，和 CI 并行抢平台验证队列：
-
-```bash
-cd <repo>
-export P2M_API_KEY=p2m_...                   # 与仓库 secret 同一个 key
-python3 p2m_chunk_pipeline_sNN.py <chunk>    # 例: python3 p2m_chunk_pipeline_s63.py 1586
-```
-
-- **前提**：该 link 的 `chunk_nodes_sNN.json` + `p2m_chunk_pipeline_sNN.py` 已在仓库（sNN 的 workflow 已入仓库），
-  chunk 节点已建立（`/theorems?q=grp23_k<chunk>` 可查），且该 link 的 sketch 已 `SKETCH_ACCEPTED`。
-- **依赖**：Python 3 + `numpy` + `sympy`（`p2m_fastfactor.py` 运行期会替换 sympy 的 isprime/factorint）。
-- **资源**：单个 chunk 的证书阶段 4 线程吃满 4 核约 40s（emit ~4s，solution ~1015 KB），之后全是等平台 `/verify`。
-  等待验证时不占 CPU，**单机建议同时跑 2–4 个 chunk 进程**；再多也不会更快（平台验证并发 ~5）。
-- **状态**：state 落在 `state/sNNc<chunk>.json`，块证书缓存在 `p2m_block_<B>_walk23.json`，可断点续跑；
-  节点已 `Proved` 的 chunk 会被 stage 0 直接跳过。
-- **别和 CI 打架**：本地开跑的 link，就让 fleet 不要再 dispatch 同一 link（或反过来），
-  否则两边会给同一个 chunk 各提一份 solution，白烧平台验证配额。
-- 本地 state 是临时的：提交 `ACCEPTED` 后平台节点就会变 Proved，其他执行器（CI）自动跳过，无需回传。
-
-### 先查再建：节点 / sketch / 证明都要去重（多 agent 并行的约定）
-
-多个会话可能同时攻同一个战区。**任何创建动作前先查平台是否已有**，用幂等工具 `p2m_ensure.py`：
-
-```bash
-# 1) 建 chunk 节点前先按全名搜，别人已建过就直接复用 theorem_id，绝不重复创建
-python3 p2m_ensure.py nodes --group grp23 --link 65 \
-    --specs 1636:52913000,1637:52913020,...   # k:起始块 逗号分隔
-
-# 2) 挂 sketch 前先查 /theorems/:id/decompositions，已有 children（有人挂过）→ 跳过
-python3 p2m_ensure.py sketch --group grp23 --link 65 --link-lo 52913000
-```
-
-- sketch 会 import 该 link 的**全部** chunk 节点（含别人已证的）——`--link-lo` 省略时
-  按 grp23 公式 `52884000 + (nn-9)*500` 推导。已 Proved 的 chunk 在后续 pipeline 的
-  stage 0（`GET /theorems/:id` → `Proved` → skip）自动跳过，不会重复证明。
-- 自己跑 pipeline 前 stage 0 本来就会跳过已 Proved 的节点；若别人已提交了 PENDING 的
-  solution，稍等即可，不要给同一 chunk 再提一份。
-- 简言之：**节点搜得到就不建；sketch 挂过了就不交；chunk 有人证了就不证。**
-
->>>>>>> Stashed changes
 ## 战区现状
 
 | 战区 | 区块 | 状态 |
@@ -242,3 +196,51 @@ python -c "..."   # GET /theorems/<id>
 
 本地同源副本在 `D:/B++/WorkBuddy/ci_repo/`，与仓库 `main` 分支内容一致
 （本地是工作副本，改动需 `push_files.py` 同步到远端）。
+
+---
+
+## 证据清单与受信模块索引（本仓库新增的验真机制）
+
+对标 goldbach.tech 的两件机制，让「谁证过什么、依赖哪些字节」可被第三方机械核验。
+
+| 文件 | 作用 |
+|---|---|
+| `p2m_manifest.py` | 生成 `evidence_manifest.json`（证据清单）与 `verified_modules.json`（受信模块索引） |
+| `p2m_manifest_check.py` | CI 门禁：哈希一致、无 `sorry`/`native_decide`、无凭据泄漏、登记状态须 ACCEPTED |
+| `p2m_goldbach_guard.py` | 把 goldbach.tech 的静态守卫原样移植到本地，体检我们的证书「能不能搬过去」 |
+| `p2m_config.json` | 钉住平台 `mathlib_rev`、文件上限、战区坐标、对方工具链与限额 |
+| `evidence_registry.json` | 产物 → 平台证明身份（theorem_id / submission_id / status）登记表 |
+
+```bash
+python p2m_manifest.py build      # 重建清单与索引
+python p2m_manifest_check.py      # 自检（CI 门禁同款）
+python p2m_goldbach_guard.py      # 可搬运性体检 -> goldbach_guard_report.md
+```
+
+证据清单里每个产物都带 `rests_on` / `defs` 两个 `{module, sha256}` 数组（依赖的模块源文件哈希），
+受信模块索引是 `{模块全名: sha256}` 的扁平 JSON —— 与
+`https://www.goldbach.tech/verified-imports.json` 同形，可直接被别的工具消费。
+
+## 跨平台复用：goldbach.tech ↔ Prove2Me
+
+完整分析见 **`CROSS_PLATFORM_REUSE.md`**（结论：区间接壤而非重叠；
+证书**文件**不能直接搬，**载荷**可以搬；先决条件就是上面那套清单+索引）。
+
+## grp19 战区（当前主战场）
+
+```
+part_3_grp19  = blocks 52720000..52759999，80 link × 25 chunk
+已 Proved：part_1_upper、part_2 全部；part_3 的 s01..s64 全部
+待办：part_3 的 s65..s80（16 link = 400 chunk，blocks 52752000..52759999）
+父节点：6277cb0c-0c37-5898-b96d-02df75630de3
+```
+
+```bash
+python p2m_grp19_prep.py            # 建 400 个 chunk 节点 + 写 all_grp19_ids.json / chunk_plan_grp19.json
+P2M_GRP=grp19 P2M_GRPBASE=52720000 P2M_IDS_FILE=all_grp19_ids.json \
+P2M_PLAN_FILE=chunk_plan_grp19.json P2M_LINKS_FILE=grp19_open_links.json \
+P2M_CLAIMS_FILE=local_claims_grp19.json python p2m_sweep.py --sketch-only
+```
+
+CI：`.github/workflows/sweep-grp19.yml`（sweep + chunk，max-parallel 6）、
+`.github/workflows/manifest.yml`（清单门禁）。
