@@ -55,7 +55,7 @@ jobs:
           MAX_CHUNKS: ${{ inputs.max_chunks }}
         run: |
           python p2m_sweep.py --sketch-only --parent-tid 462d350d-abb0-53fa-aa27-3ddf5789cc66
-          python p2m_dispatch.py --cap 24 --max "${MAX_CHUNKS:-16}" --github-output
+          python p2m_dispatch.py --cap 32 --max "${MAX_CHUNKS:-20}" --github-output
 
       - name: Parent reduction
         env:
@@ -77,7 +77,7 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 10
       matrix:
         include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
     steps:
