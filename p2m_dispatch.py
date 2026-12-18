@@ -14,11 +14,13 @@ WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
 from p2m_ci_api import g
 
-IDS = os.path.join(WD, 'all_grp17_ids.json')
-PLAN = os.path.join(WD, 'chunk_plan_grp17.json')
-LINKS = os.path.join(WD, 'open_links_grp17.json')
+IDS = os.path.join(WD, os.environ.get('P2M_IDS_FILE', 'all_grp17_ids.json'))
+PLAN = os.path.join(WD, os.environ.get('P2M_PLAN_FILE', 'chunk_plan_grp17.json'))
+LINKS = os.path.join(WD, os.environ.get('P2M_LINKS_FILE', 'open_links_grp17.json'))
 OUT = os.path.join(WD, 'plan_run.json')
-GRPBASE = 52640000
+GRP = os.environ.get('P2M_GRP', 'grp17')
+PART = os.environ.get('P2M_PART', 'part_3')
+GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
 CHUNK = 20
 MAX_TRY = 3
 
@@ -104,7 +106,7 @@ def main():
 
     # 跨会话避让：别的 worker（如本地工人）把认领写进仓库
     claimed = {}
-    cpath = os.path.join(WD, 'local_claims_grp17.json')
+    cpath = os.path.join(WD, os.environ.get('P2M_CLAIMS_FILE', 'local_claims_grp17.json'))
     if os.path.exists(cpath):
         try:
             claimed = json.load(open(cpath))
@@ -115,6 +117,21 @@ def main():
     if claimed:
         log('避让中（别的 worker 认领）：%s' % sorted(claimed))
 
+    # 回写 plan：pipeline 用 plan[KEY] 取 tid/b0，必须是最新的
+    try:
+        cur = json.load(open(PLAN)) if os.path.exists(PLAN) else {}
+    except Exception:
+        cur = {}
+    for k, tid in ids.items():
+        try:
+            n = int(k.rstrip('b'))
+        except Exception:
+            continue
+        cur['%s_k%s' % (GRP, k)] = {'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK,
+                                 'link': 's%02d' % ((n - 1) // 25 + 1)}
+    json.dump(cur, open(PLAN, 'w'), indent=1, sort_keys=True)
+    log('plan refreshed: %d entries' % len(cur))
+
     todo = []
     for k, tid in ids.items():
         st = st_map.get(k)
@@ -122,13 +139,13 @@ def main():
             continue
         if tid in inflight:
             continue
-        if ('grp17_k%s' % k) in claimed:
+        if ('%s_k%s' % (GRP, k)) in claimed:
             continue
         if fails.get(tid, 0) >= MAX_TRY:
             log('%s 已失败 %d 次，放弃' % (k, fails[tid]))
             continue
         n = int(k.rstrip('b'))
-        todo.append({'key': 'grp17_k%s' % k, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
+        todo.append({'key': '%s_k%s' % (GRP, k), 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
     todo.sort(key=lambda x: x['key'])
     room = max(0, a.cap - len(inflight))
     todo = todo[:min(a.max, room)]
@@ -139,7 +156,7 @@ def main():
     try:
         if a.no_claim:
             raise StopIteration
-        cpath = os.path.join(WD, 'local_claims_grp17.json')
+        cpath = os.path.join(WD, os.environ.get('P2M_CLAIMS_FILE', 'local_claims_grp17.json'))
         cur = {}
         if os.path.exists(cpath):
             cur = json.load(open(cpath))
