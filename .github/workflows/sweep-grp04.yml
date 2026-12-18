@@ -115,7 +115,10 @@ jobs:
   # 改由上一轮结束后自行派发下一轮，形成闭环。
   # 只有「仍有未证 chunk」才续跑；战区清空后自然停止。
   rechain:
-    needs: [sweep, chunk]
+    # 只等 sweep，不等 chunk：轮次重叠，chunk job 池子连续不空转。
+    # CI 的 chunk job 中位只要 202 秒，真正的开销是 sweep（区块索引刷新 + link 扫描）；
+    # 下一轮提前派发，吞吐由 chunk 并发数决定，而不是被轮次间隔卡住。
+    needs: [sweep]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 20
