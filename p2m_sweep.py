@@ -25,6 +25,8 @@ GRP = os.environ.get('P2M_GRP', 'grp17')
 PART = os.environ.get('P2M_PART', 'part_3')
 GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
 CHUNK = 20
+# 本轮算好的 chunk 状态表：写盘给 dispatch 复用（同一轮不必查两遍平台）
+STATUS_CACHE = {}
 
 
 def log(*a):
@@ -178,6 +180,7 @@ def chunk_status(items):
     cache = proved_cache()
     st = {}
     todo = []
+
     for it in items:
         k = it['k']
         if it.get('status'):
@@ -196,6 +199,7 @@ def chunk_status(items):
         with ThreadPoolExecutor(max_workers=10) as ex:
             for k, s in ex.map(q, todo):
                 st[k] = s
+                STATUS_CACHE[k] = s
     # 区块级兜底：按区间标题检索，看这段区块是否已被别的（平行）节点证过。
     # 命中就把该 chunk 视为已证，并在 items 上标注覆盖者名字。
     try:
@@ -214,6 +218,9 @@ def chunk_status(items):
                     it['proved_by'] = cname
     except Exception as e:
         log('block search fallback failed: %r' % (e,))
+    # 汇总本轮查到的状态，供 dispatch 复用（同轮不必再查一遍平台）
+    for it in items:
+        STATUS_CACHE[it['k']] = st.get(it['k'])
     return st
 
 
@@ -356,10 +363,15 @@ def main():
             import p2m_block_search as BS
             # 增量刷新：只重扫「未证」与「新增」的区间，已证区间沿用缓存。
             # 全量重扫 2000 区间要 5 分钟以上，每轮 sweep 都全扫太慢。
-            bidx, bstat = BS.refresh(GRP, zone_base, zone_count, CHUNK, 8,
-                                     os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
-            log('block index: %d 区间，%d 已证（本轮重扫 %d）'
-                % (bstat['total'], bstat['proved'], bstat['rescanned']))
+            if os.environ.get('P2M_SKIP_INDEX_REFRESH', '') == '1':
+                # 该战区没有别的会话在证（没有平行节点），区间标题检索纯属浪费
+                # —— 实测每轮 ~191s，而本轮状态表已经覆盖全部 chunk。
+                log('按配置跳过区块索引刷新（本战区无并行节点）')
+            else:
+                bidx, bstat = BS.refresh(GRP, zone_base, zone_count, CHUNK, 8,
+                                         os.environ.get('P2M_BLOCK_INDEX', 'block_index.json'))
+                log('block index: %d 区间，%d 已证（本轮重扫 %d）'
+                    % (bstat['total'], bstat['proved'], bstat['rescanned']))
             # 交叉校验：检索口径与分解树口径不一致时告警。
             # 2026-12-18 教训：检索口径曾把已完全收官的 grp11 战区误判成「平台空白」，
             # 导致差点重建 2080 个已存在的节点。分解树是权威来源。
@@ -393,6 +405,19 @@ def main():
             sketch_missing(links, ids)
         except Exception as e:
             log('sketch pass failed:', repr(e)[:160])
+
+    # 把本轮算好的 chunk 状态表写盘，给同轮的 dispatch 复用：
+    # 同一轮里不必把 2000 个 chunk 的状态查两遍（实测每遍 ~200s）。
+    sfile = os.environ.get('P2M_STATUS_FILE', '').strip()
+    if sfile and STATUS_CACHE:
+        try:
+            d = os.path.dirname(sfile)
+            if d:
+                os.makedirs(d, exist_ok=True)
+            json.dump(STATUS_CACHE, open(sfile, 'w'), ensure_ascii=False)
+            log('状态表已写出 %d 条 -> %s' % (len(STATUS_CACHE), sfile))
+        except Exception as e:
+            log('状态表写盘失败:', repr(e)[:120])
 
     if a.sketch_only:
         return
