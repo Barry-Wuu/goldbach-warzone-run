@@ -48,9 +48,37 @@ def children(tid):
         if not c.get('theorem_id'):
             continue
         nm = c.get('theorem_name') or ''
-        m = re.search(r'_s(\d+)$', nm)
+        m = re.search(r'_s(\d+)([a-z]?)$', nm)
         out.append({'name': nm, 'tid': c['theorem_id'], 'status': c.get('status'),
                     'ord': int(m.group(1)) if m else c.get('ordinal')})
+    out.sort(key=lambda x: x['ord'])
+    return out
+
+
+def links_from_file(path):
+    """从 JSON 文件读 link 列表（父节点分解树还没建立时的兜底）。
+
+    文件格式：{"s51": {"name": "<theorem_name>", "tid": "<uuid>", "status": "Open"}, ...}
+    平台是**提交证明时**才把父节点的分解树建出来（树 = 该次提交 import 的子定理），
+    所以新战区必须先提交一版父归约（此时多数 link 还没证，平台会判 SKETCH_ACCEPTED），
+    树才会出现；之后父归约脚本才能从树上读到全部 link。
+    """
+    try:
+        raw = json.load(open(path, encoding='utf-8'))
+    except Exception as e:
+        log('links file %s 读取失败: %r' % (path, e))
+        return []
+    out = []
+    for lab, rec in raw.items():
+        if not isinstance(rec, dict):
+            continue
+        nm = rec.get('name')
+        tid = rec.get('tid')
+        if not nm or not tid:
+            continue
+        m = re.search(r'_s(\d+)([a-z]?)$', nm)
+        out.append({'name': nm, 'tid': tid, 'status': rec.get('status'),
+                    'ord': int(m.group(1)) if m else 0})
     out.sort(key=lambda x: x['ord'])
     return out
 
@@ -121,7 +149,7 @@ def submit(tid, path, expl):
     return r.get('status') or r.get('submission_id'), r.get('submission_id')
 
 
-def run_one(tid, name=None, submit_it=False):
+def run_one(tid, name=None, submit_it=False, links_file=None):
     # 已经 Proved 的父节点不用再交（否则每次 sweep 都白提交一次）
     try:
         if g('/theorems/%s' % tid).get('status') == 'Proved':
@@ -135,7 +163,15 @@ def run_one(tid, name=None, submit_it=False):
     notproved = [c for c in links if c.get('status') != 'Proved']
     for c in notproved:
         log('  not Proved: %s (%s)' % (c['name'], c.get('status')))
-    if notproved:
+    if not links and links_file:
+        # 分解树还没建立（父节点从没提交过证明）——用 links 文件兜底，
+        # 提交一版父归约让平台把 80 个 link 挂到树上。
+        links = links_from_file(links_file)
+        log('links 兜底文件 %s -> %d 个 link' % (links_file, len(links)))
+        if not links:
+            log('links 文件为空，hold')
+            return 1
+    elif notproved:
         log('%d links still Open, hold' % len(notproved))
         return 1
     if not links:
@@ -166,6 +202,8 @@ def main():
     ap.add_argument('--parent-name', default=None)
     ap.add_argument('--submit', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--links-file', default=None,
+                    help='JSON: {label: {name, tid, status}} —— 父节点分解树还没建立时的兜底')
     a = ap.parse_args()
 
     if a.parents_file:
@@ -173,11 +211,11 @@ def main():
         rc = 0
         for name, ptid in reg.items():
             log('=== %s (%s) ===' % (name, ptid))
-            rc |= run_one(ptid, name, a.submit)
+            rc |= run_one(ptid, name, a.submit, a.links_file)
         return rc
     if not a.parent_tid:
         ap.error('--parent-tid or --parents-file required')
-    return run_one(a.parent_tid, a.parent_name, a.submit)
+    return run_one(a.parent_tid, a.parent_name, a.submit, a.links_file)
 
 
 if __name__ == '__main__':
