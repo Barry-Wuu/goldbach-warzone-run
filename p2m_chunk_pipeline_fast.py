@@ -122,8 +122,8 @@ def main():
     try_no = st.get('try', 0)
     # NOWAIT 模式：只短轮询一小会，拿到早期错误就处理；否则直接退出，
     # 平台侧继续验证，runner 立刻释放给下一个 chunk。
-    NOWAIT = int(os.environ.get('P2M_NOWAIT', '0'))
-    WAIT_SEC = int(os.environ.get('P2M_WAIT_SEC', '120'))
+    NOWAIT = int(os.environ.get('P2M_NOWAIT', '1'))
+    WAIT_SEC = int(os.environ.get('P2M_WAIT_SEC', '150'))
     t0 = time.time()
     while st.get('status') not in TERM:
         if st.get('sid') is None or st.get('status') in ('ERROR', 'FAILED', 'RETRY'):
