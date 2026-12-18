@@ -92,6 +92,24 @@ def main():
     links = json.load(open(LINKS)) if os.path.exists(LINKS) else {}
     log('ids=%d links=%d' % (len(ids), len(links)))
 
+    # 战区收官判据：**父节点 Proved 即该战区做完**（用户 2026-12-18 定的规则）。
+    # 父节点已 Proved 就不再派任何 chunk —— 继续派是重复劳动。
+    ptid = os.environ.get('P2M_PARENT_TID', '').strip()
+    if ptid:
+        try:
+            if g('/theorems/%s' % ptid).get('status') == 'Proved':
+                log('父节点 %s 已 Proved —— 战区收官，本轮不派工' % ptid)
+                json.dump({'matrix': [], 'plan': {}}, open(OUT, 'w'), indent=1)
+                if a.github_output:
+                    gout = os.environ.get('GITHUB_OUTPUT')
+                    if gout:
+                        with open(gout, 'a', encoding='utf-8') as f:
+                            f.write('matrix=[]' + chr(10))
+                print(json.dumps([]))
+                return 0
+        except Exception as e:
+            log('父节点状态查询失败 %r' % (e,))
+
     st_map = chunk_statuses(links, ids)
     log('link decomposition 覆盖到 %d 个 chunk' % len(st_map))
     # 回写 ids：分解树是权威来源，publish-jobs 只是补充
