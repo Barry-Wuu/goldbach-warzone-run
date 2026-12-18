@@ -42,10 +42,13 @@ CONFIG = os.path.join(WD, 'p2m_config.json')
 REGISTRY = os.path.join(WD, 'evidence_registry.json')
 MANIFEST = os.path.join(WD, 'evidence_manifest.json')
 INDEX = os.path.join(WD, 'verified_modules.json')
+DEFROOT = os.path.join(WD, 'definition_root.json')
+DEFSRC = os.path.join(WD, 'Definitions', 'Def_GoldbachSieve.lean')
 
 # 产物角色 -> 文件通配。生成器也被收录：证书的可复现性依赖生成器，
 # 生成器变了，证书就未必还是同一份字节。
 ARTIFACT_PATTERNS = [
+    ('definition_root', 'Definitions/*.lean'),
     ('template', 'p2m_tpl_*.lean'),
     ('chunk_certificate', 'p2m_sol_chunk_*.lean'),
     ('parent_proof', 'p2m_parent_*.lean'),
@@ -98,22 +101,35 @@ def discover():
     found = {}
     for role, pat in ARTIFACT_PATTERNS:
         for p in sorted(glob.glob(os.path.join(WD, pat))):
-            name = os.path.basename(p)
-            if name in SELF:
+            name = os.path.relpath(p, WD).replace(os.sep, '/')
+            if os.path.basename(p) in SELF:
                 continue
             found.setdefault(name, role)
     return found
 
 
 def defs_of(cfg):
-    """定义根：平台侧 Definitions 与钉死的 Mathlib。它们不是本仓库的字节，
-    所以 sha256 记 null，改用 pin 记录来源与版本 —— 这点必须诚实，
-    否则索引会给出「本地可核」的错觉。"""
+    """定义根：平台侧 Definitions 与钉死的 Mathlib。
+
+    平台把定义根的源码公开了（GET /definitions/<id> 返回完整 Lean 源码），
+    我们逐字节 vendored 到 Definitions/Def_GoldbachSieve.lean，于是 defs 数组
+    可以带真实 sha256 —— 与 goldbach.tech 的 defs 语义（定义根里每个模块的
+    源文件哈希）对齐。Mathlib 是平台钉版的第三方件，拿不到字节，只能记 pin。
+    """
     rev = cfg.get('mathlib_rev', '')
+    meta = load(DEFROOT, {}) or {}
     out = []
     for d in cfg.get('definitions_root', []):
-        out.append({'module': d, 'sha256': None,
-                    'pin': {'source': 'prove2me', 'mathlib_rev': rev}})
+        e = {'module': d}
+        if os.path.isfile(DEFSRC):
+            e['sha256'] = sha256_file(DEFSRC)
+            e['vendored_path'] = os.path.relpath(DEFSRC, WD).replace(os.sep, '/')
+        else:
+            e['sha256'] = None
+        if meta.get('definition_id'):
+            e['definition_id'] = meta['definition_id']
+        e['pin'] = {'source': 'prove2me', 'mathlib_rev': rev}
+        out.append(e)
     out.append({'module': 'Mathlib', 'sha256': None,
                 'pin': {'source': 'prove2me', 'mathlib_rev': rev}})
     return out
@@ -161,6 +177,11 @@ def build():
         arts.append(entry)
         if role in ('template', 'chunk_certificate', 'parent_proof'):
             index[module_name_for(name, role, plat)] = entry['sha256']
+        elif role == 'definition_root':
+            index['Definitions.' + name.split('/')[-1][:-5]] = entry['sha256']
+    # 定义根本身也是可 import 的模块，一并进受信索引
+    if os.path.isfile(DEFSRC):
+        index['Definitions.Def_GoldbachSieve'] = sha256_file(DEFSRC)
     manifest = {
         'schema': 'p2m-evidence-manifest/1',
         'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
