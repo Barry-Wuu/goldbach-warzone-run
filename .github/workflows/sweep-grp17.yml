@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      matrix: ${{ steps.s.outputs.matrix }}
+      matrix: ${ steps.s.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,13 +32,12 @@ jobs:
 
       - id: s
         env:
-          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MAX_CHUNKS: ${{ inputs.max_chunks }}
+          P2M_API_KEY: ${ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${ secrets.GITHUB_TOKEN }}
+          MAX_CHUNKS: ${ inputs.max_chunks }}
         run: |
           python p2m_sweep.py --sketch-only
-          python p2m_dispatch.py --cap 16 --max "${MAX_CHUNKS:-12}" > sweep_out.json
-          echo "matrix=$(python -c \"import json;print(json.dumps(json.load(open(\'sweep_out.json\')['matrix']))\")" >> "$GITHUB_OUTPUT"
+          python p2m_dispatch.py --cap 16 --max "${MAX_CHUNKS:-12}" --github-output
 
       - name: Commit refreshed registry
         run: |
@@ -49,14 +48,14 @@ jobs:
 
   chunk:
     needs: sweep
-    if: ${{ needs.sweep.outputs.matrix != '[]' }}
+    if: ${ needs.sweep.outputs.matrix != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     strategy:
       fail-fast: false
       max-parallel: 6
       matrix:
-        include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
+        include: ${ fromJSON(needs.sweep.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -67,20 +66,20 @@ jobs:
       - name: Install deps
         run: pip install numpy sympy
 
-      - name: Close chunk ${{ matrix.key }}
+      - name: Close chunk ${ matrix.key }}
         env:
-          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
-          P2M_TID: ${{ matrix.tid }}
-          P2M_B0: ${{ matrix.b0 }}
+          P2M_API_KEY: ${ secrets.P2M_API_KEY }}
+          P2M_TID: ${ matrix.tid }}
+          P2M_B0: ${ matrix.b0 }}
           P2M_NOWAIT: '1'
           P2M_WAIT_SEC: '90'
         run: |
-          python p2m_chunk_pipeline_fast.py "${{ matrix.key }}"
+          python p2m_chunk_pipeline_fast.py "${ matrix.key }}"
 
       - name: Upload state
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: state-${{ matrix.key }}
+          name: state-${ matrix.key }}
           path: state/
           if-no-files-found: ignore
