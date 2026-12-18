@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       chunks:
-        description: 'JSON array of plan keys, e.g. ["grp20_k0726","grp20_k0727"]'
+        description: 'JSON array of plan keys, e.g. ["grp20_k1051","grp20_k1052"]'
         required: true
-      parallel:
-        description: 'max parallel jobs'
+      workers:
+        description: 'parallel block-cert workers per job'
         required: false
-        default: '6'
+        default: '4'
 
 jobs:
   chunk:
@@ -33,9 +33,9 @@ jobs:
       - name: Close chunk ${{ matrix.chunk }}
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
-          P2M_CERT_WORKERS: '4'
+          P2M_PLAN: chunk_plan.json
         run: |
-          python p2m_chunk_pipeline_gen.py "${{ matrix.chunk }}"
+          python p2m_chunk_pipeline_fast.py "${{ matrix.chunk }}" "${{ inputs.workers }}"
 
       - name: Upload state
         if: always()
