@@ -244,3 +244,20 @@ P2M_CLAIMS_FILE=local_claims_grp19.json python p2m_sweep.py --sketch-only
 
 CI：`.github/workflows/sweep-grp19.yml`（sweep + chunk，max-parallel 6）、
 `.github/workflows/manifest.yml`（清单门禁）。
+
+## 载荷互译：导出成 goldbach.tech 的 LUCAS 见证表
+
+我们每个 chunk 证书里的 Pocklington 记录 `(a, F, R, ps, fr)` 与 goldbach.tech 的
+`LUCAS[n] = (见证底数, n−1 的全部不同素因子)` 是同一种数据。导出器把两者对齐：
+
+```bash
+python p2m_export_lucas.py 52677360          # 单块
+python p2m_export_lucas.py --all             # 所有已有 walk23 的块
+```
+
+输出 `exports/lucas_<B>.json`：每个见证给出底数、$q-1$ 的完整素因子分解、
+已分解部分 $F$、余因子 $R$，以及 Pocklington 条件 $F > \sqrt q$ 的校验。
+实测 3 块 10,898 条见证：`fr` 100% 素数、$R$ 100% 分解成功、无一条分解不完整。
+
+这就是「搬数据不搬文件」的具体形态：我们的证书数据可直接喂进他们已写好的
+`FiniteWitnessTranslateBitset` / `FiniteExceptionWitnessCover` 框架。
