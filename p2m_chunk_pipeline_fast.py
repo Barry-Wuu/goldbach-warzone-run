@@ -30,10 +30,10 @@ def block_already_proved(b0, nb):
     if not GUARD_LINKS or not os.path.exists(GUARD_LINKS):
         return False, None
     try:
-        import p2m_block_guard as BG
-        # chunk 阶段只读缓存索引（无网络），索引由 sweep 阶段刷新
-        idx, proved = BG.load_index(GUARD_INDEX)
-        return BG.covered_by_proved(proved, b0, b0 + nb)
+        import p2m_block_search as BS
+        # chunk 阶段只读缓存索引（无网络），索引由 sweep 阶段按区间标题检索刷新
+        idx = BS.load(GUARD_INDEX)
+        return BS.covered_by_proved(idx, b0, nb)
     except Exception as e:
         log('guard unavailable: %r' % (e,))
         return False, None
