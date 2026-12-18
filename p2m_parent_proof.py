@@ -101,6 +101,7 @@ def gen_proof(tid, lo_b, hi_b, links):
 
 
 def submit(tid, path, expl):
+    import urllib.request
     bnd = '----wb' + uuid.uuid4().hex
     body = []
     for k, v in (('theorem_id', tid), ('proof_type', 'prove'), ('explanation', expl)):
@@ -116,7 +117,6 @@ def submit(tid, path, expl):
         BASE + '/verify', data=b''.join(body), method='POST',
         headers={'User-Agent': 'x', 'Authorization': 'Bearer ' + token(),
                  'Content-Type': 'multipart/form-data; boundary=' + bnd})
-    import urllib.request
     r = json.loads(urllib.request.urlopen(req, timeout=180).read())
     return r.get('status') or r.get('submission_id'), r.get('submission_id')
 
@@ -143,9 +143,9 @@ def run_one(tid, name=None, submit_it=False):
         return 0
 
     pname = links[0]['name'].rsplit('_s', 1)[0]
-    expl = ('Reduction of `%s` to %d contiguous block ranges; a balanced case split on b '
-            'selects the child link, whose statement is the parent' + chr(39) + 's with only the hlo / hhi '
-            'bounds changed.' % (pname, len(links)))
+    expl = ("Reduction of `%s` to %d contiguous block ranges; a balanced case split on b "
+            "selects the child link, whose statement is the parent's with only the hlo / hhi "
+            'bounds changed.') % (pname, len(links))
     st, sid = submit(tid, out, expl)
     log('submitted -> %s %s' % (sid, st))
     return 0
