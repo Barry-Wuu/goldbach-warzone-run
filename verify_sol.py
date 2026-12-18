@@ -12,9 +12,16 @@ sys.path.insert(0, '/workspace/warzone')
 from p2m_gen import SPM3, EV
 from p2m_fastfactor import isprime
 
-F_LIMIT = 1350048048      # fOK 上限；main() 会从 solution 源码里自动探测
-                         # ext2=1350048048, ext3=1773504768
+# Lean 侧 fOK 的精确参数（main() 从 solution 源码里自动探测）：
+#   F_LIMIT   : fOK 的上界（ext2=1350048048, ext3=1773504768）
+#   POOL_MAX  : 素数池 PR 覆盖到的素数上界（ext2=36742, ext3=42112）
+#   PR_TIER   : fpool 里切到素数池 PR 的下界（ext2=36864, ext3=42436）
+# 阶乘层固定为 2!/8!/80!/177!，界分别是 9/81/6561/31684。
+F_LIMIT = 1350048048
+POOL_MAX = 36742
+PR_TIER = 36864
 DMASK, FMASK, EMASK, RMASK = 8191, 32767, 15, 8388607
+FACT_TIERS = (9, 81, 6561, 31684)      # 对应池 2!/8!/80!/177!
 
 
 def emask(d, lo):
@@ -40,6 +47,26 @@ def decode_chunk(G):
     return out
 
 
+def fok(f):
+    """精确复刻 Lean 的 fOK：f 是素数，且与所在层的池互素。
+
+    阶乘层里素数 f 必然大于该层的阶乘参数 -> 互素；
+    素数池层里要求 f > POOL_MAX（否则 f 自己就在池里，gcd != 1）。
+    """
+    if f == 2:
+        return True
+    if f < 2 or f > F_LIMIT:
+        return False
+    if not isprime(f):
+        return False
+    for tier in FACT_TIERS:
+        if f < tier:
+            return True
+    if f < PR_TIER:
+        return True
+    return f > POOL_MAX
+
+
 def check_cert(q, a, R, ps):
     if not (1 <= R < 1 << 24):
         return 'R range'
@@ -50,7 +77,7 @@ def check_cert(q, a, R, ps):
         return 'R*(q-1)/R+1 != q'
     P = 1
     for (f, e) in ps:
-        if not (2 <= f <= F_LIMIT) or not isprime(f):
+        if not fok(f):
             return 'pair f not fOK: %d' % f
         if e < 1 or e > 15:
             return 'pair e'
@@ -58,10 +85,8 @@ def check_cert(q, a, R, ps):
     if F % P or F // P * P != F:
         return 'prodP not divisor'
     fr = F // P
-    if fr > F_LIMIT:
-        return 'fr over fOK limit'
-    if not (fr == 2 or isprime(fr)):
-        return 'fr not prime'
+    if not fok(fr):
+        return 'fr not fOK: %d' % fr
     if not q < (F + 1) ** 2:
         return 'q >= (F+1)^2'
     y = pow(a, R, q)
@@ -79,10 +104,21 @@ def main():
     path = sys.argv[1]
     src = open(path, encoding='utf-8').read()
     global F_LIMIT
+    global F_LIMIT, POOL_MAX, PR_TIER
     m = re.search(r'Nat\.ble f (\d+)', src)
     if m:
         F_LIMIT = int(m.group(1))
-    print('fOK 上限 %d' % F_LIMIT)
+    m = re.search(r'allg PR 1 (\d+) 20', src)
+    if m:
+        POOL_MAX = int(m.group(1)) + 1
+    m = re.search(r'cond \(Nat\.blt f (\d+)\) \(Nat\.factorial \d+\) PR', src)
+    if m:
+        PR_TIER = int(m.group(1))
+    print('fOK: limit=%d pool_max=%d pr_tier=%d' % (F_LIMIT, POOL_MAX, PR_TIER))
+    if PR_TIER <= POOL_MAX:
+        print('  !! 素数池盲区：PR 层起点 %d <= 池上界 %d，'
+              '落在两者之间的素数 fr 会被 fOK 判 false' % (PR_TIER, POOL_MAX))
+        sys.exit(2)
     blocks = {}
     for m in re.finditer(r'def D(\d+) : List Nat := \[(.*?)\]', src, re.S):
         i = int(m.group(1))
