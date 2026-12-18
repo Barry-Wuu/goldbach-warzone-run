@@ -121,38 +121,56 @@ def submit(tid, path, expl):
     return r.get('status') or r.get('submission_id'), r.get('submission_id')
 
 
+def run_one(tid, name=None, submit_it=False):
+    lo_b, hi_b = parent_bounds(tid)
+    links = children(tid)
+    log('parent blocks [%d,%d) links=%d' % (lo_b, hi_b, len(links)))
+    notproved = [c for c in links if c.get('status') != 'Proved']
+    for c in notproved:
+        log('  not Proved: %s (%s)' % (c['name'], c.get('status')))
+    if notproved:
+        log('%d links still Open, hold' % len(notproved))
+        return 1
+    if not links:
+        log('no link children found, hold')
+        return 1
+
+    src = gen_proof(tid, lo_b, hi_b, links)
+    out = os.path.join(WD, 'p2m_parent_%s.lean' % (name or tid))
+    open(out, 'w', encoding='utf-8').write(src)
+    log('wrote %s (%d bytes)' % (out, len(src.encode('utf-8'))))
+    if not submit_it:
+        return 0
+
+    pname = links[0]['name'].rsplit('_s', 1)[0]
+    expl = ('Reduction of `%s` to %d contiguous block ranges; a balanced case split on b '
+            'selects the child link, whose statement is the parent' + chr(39) + 's with only the hlo / hhi '
+            'bounds changed.' % (pname, len(links)))
+    st, sid = submit(tid, out, expl)
+    log('submitted -> %s %s' % (sid, st))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--parent-tid', required=True)
+    ap.add_argument('--parent-tid', default=None)
+    ap.add_argument('--parents-file', default=None,
+                    help='JSON: {name: parent_tid}，逐个尝试提交父节点 reduction')
     ap.add_argument('--parent-name', default=None)
     ap.add_argument('--submit', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
 
-    lo_b, hi_b = parent_bounds(a.parent_tid)
-    links = children(a.parent_tid)
-    log('parent blocks [%d,%d) links=%d' % (lo_b, hi_b, len(links)))
-    notproved = [c for c in links if c.get('status') != 'Proved']
-    for c in notproved:
-        log('  未 Proved: %s (%s)' % (c['name'], c.get('status')))
-    if notproved:
-        log('还有 %d 个 link 未 Proved，暂不提交' % len(notproved))
-        return 1
-
-    src = gen_proof(a.parent_tid, lo_b, hi_b, links)
-    out = os.path.join(WD, 'p2m_parent_%s.lean' % (a.parent_name or a.parent_tid))
-    open(out, 'w', encoding='utf-8').write(src)
-    log('wrote %s (%d bytes)' % (out, len(src.encode('utf-8'))))
-    if a.dry_run or not a.submit:
-        return 0
-
-    pname = links[0]['name'].rsplit('_s', 1)[0] if links else a.parent_tid
-    expl = ('Reduction of `%s` to %d contiguous block ranges; a balanced case split on b '
-            "selects the child link, whose statement is the parent's with only the hlo / hhi "
-            'bounds changed.' % (pname, len(links)))
-    st, sid = submit(a.parent_tid, out, expl)
-    log('submitted -> %s %s' % (sid, st))
-    return 0
+    if a.parents_file:
+        reg = json.load(open(a.parents_file))
+        rc = 0
+        for name, ptid in reg.items():
+            log('=== %s (%s) ===' % (name, ptid))
+            rc |= run_one(ptid, name, a.submit)
+        return rc
+    if not a.parent_tid:
+        ap.error('--parent-tid or --parents-file required')
+    return run_one(a.parent_tid, a.parent_name, a.submit)
 
 
 if __name__ == '__main__':
