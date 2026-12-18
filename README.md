@@ -882,3 +882,13 @@ link 归约 sketch 由 sweep 与本地双线自动补：某 link 的 25 个 chun
 用法（需要 Kaggle 账号 + 手机验证 + 一个名为 `P2M_API_KEY` 的 secret）：
 上传 notebook → Settings 里 Internet=On、Accelerator=None → `Save & Run All`；
 多开几份就改 `KAGGLE_SHARD`（0/1/2/3）+ `KAGGLE_NSHARD=4`，每个实例 +4 核。
+已 Proved chunk 由平台状态自动跳过，重跑无副作用。
+
+### Kaggle 开满会话（2026-12-19）——每会话 4 核，可同时开多个
+
+- **每 CPU 会话 = 4 核 / 30GB，无每周配额，单会话 12h，可多会话并行**（`Accelerator=None` 不占 GPU 配额）。官方未公布 CPU 会话并发上限，社区实测可同时跑多个。
+- `kaggle_fleet/grp14_worker_shard{0..5}of6.ipynb` —— 6 份预置分片 notebook，逐个 `Save & Run All` 即开满 **24 核**。
+- `KAGGLE_FLEET_PLAN.md` —— 实测基准（单块 7s CPU、本地 94 chunk/h）+ 完成时间估算：
+  开满 6 会话（24 核）剩 ~1460 chunk **约 3h 交完**（平台全部 ACCEPTED 另排队 1–3h）。
+- 用 `NS=N` 跑生成脚本可派生任意份数。后续 agent/用户：Kaggle 验证手机号 → 建 secret
+  `P2M_API_KEY` → 6 份导入 → Internet=On/Accelerator=None → 依次 `Save & Run All`。
