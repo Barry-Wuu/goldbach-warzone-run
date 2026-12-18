@@ -173,7 +173,63 @@
    "sha256": "029b6da18bfbfd3bccb97251fa16cdc9fc4af8ed2939e8850e3c3da9dc5864ee"
   },
   {
-   "bytes": 8549,
+   "bytes": 5671,
+   "defs": [
+    {
+     "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
+     "module": "Definitions.Def_GoldbachSieve",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": "6f63d2bc8e57d86443e1398823f6083d820f32cea3f7feba70722488486157c2",
+     "vendored_path": "Definitions/Def_GoldbachSieve.lean"
+    },
+    {
+     "module": "Mathlib",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": null
+    }
+   ],
+   "imports": [],
+   "path": "p2m_block_guard.py",
+   "rests_on": [],
+   "role": "generator",
+   "sha256": "ab4a2174b6b20602e6774c2bf2193a029d14683691719d0885a0824048196830"
+  },
+  {
+   "bytes": 5441,
+   "defs": [
+    {
+     "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
+     "module": "Definitions.Def_GoldbachSieve",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": "6f63d2bc8e57d86443e1398823f6083d820f32cea3f7feba70722488486157c2",
+     "vendored_path": "Definitions/Def_GoldbachSieve.lean"
+    },
+    {
+     "module": "Mathlib",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": null
+    }
+   ],
+   "imports": [],
+   "path": "p2m_block_search.py",
+   "rests_on": [],
+   "role": "generator",
+   "sha256": "2e357d76d31ad35daaf808efbd3945d3b2fcaf2c67a17365f55a9e7952ca8df2"
+  },
+  {
+   "bytes": 10284,
    "defs": [
     {
      "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
@@ -198,7 +254,7 @@
    "path": "p2m_chunk_pipeline_fast.py",
    "rests_on": [],
    "role": "generator",
-   "sha256": "bcde1429df10df15ff666caeb27d5f2a893ef17589882bd71a384fe71138cfad"
+   "sha256": "3aa8a4f8be9433a625e1378705deff00fa5a06d30a40bdb9a261c9143ce2e6f7"
   },
   {
    "bytes": 4331,
@@ -341,7 +397,7 @@
    "sha256": "28f1d3f139fd6875b4d512616e7af983130610a17a4d828ff42155721e0c07a1"
   },
   {
-   "bytes": 7333,
+   "bytes": 10061,
    "defs": [
     {
      "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
@@ -366,7 +422,7 @@
    "path": "p2m_dispatch.py",
    "rests_on": [],
    "role": "generator",
-   "sha256": "35b7ef1e44004083352d4a3b2e89ece24c14dcec443efd2ec91524d48150b43b"
+   "sha256": "8ddf1d103f48eb66f44db37aa70eb8d245b8a174f0a4da815550beed5bdd095d"
   },
   {
    "bytes": 6047,
@@ -481,7 +537,7 @@
    "sha256": "8fa2945bc773a60847ac75a95212ae9e70c0dae496e127ae93546be5f8f5020b"
   },
   {
-   "bytes": 8195,
+   "bytes": 11239,
    "defs": [
     {
      "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
@@ -506,7 +562,7 @@
    "path": "p2m_grp19_prep.py",
    "rests_on": [],
    "role": "generator",
-   "sha256": "f6646c7cd0751709a08a05b60b3118c69d783b1507a45194fbf9df7ca6cd8a1a"
+   "sha256": "f3c8c7b28c438aaa4980aaf9eecbc0b58288894e441c924dd2b42c1be707d951"
   },
   {
    "bytes": 6221,
@@ -839,6 +895,34 @@
    "sha256": "839b4f1b79c050b67814be0d123d9388f1c41bb1c0528d1a27296a6c657b729b"
   },
   {
+   "bytes": 4411,
+   "defs": [
+    {
+     "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
+     "module": "Definitions.Def_GoldbachSieve",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": "6f63d2bc8e57d86443e1398823f6083d820f32cea3f7feba70722488486157c2",
+     "vendored_path": "Definitions/Def_GoldbachSieve.lean"
+    },
+    {
+     "module": "Mathlib",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": null
+    }
+   ],
+   "imports": [],
+   "path": "p2m_rechain.py",
+   "rests_on": [],
+   "role": "generator",
+   "sha256": "6fb288bf3cb33f827403062bcc37bcdd979ea0ee82b633dfefd7c5f71804bf41"
+  },
+  {
    "bytes": 7113,
    "defs": [
     {
@@ -959,7 +1043,7 @@
    "sha256": "47b0d11c1be86980eec707e6e579e3cc62ed01e90fcbbe27845e0becd33d3d9c"
   },
   {
-   "bytes": 11515,
+   "bytes": 16161,
    "defs": [
     {
      "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
@@ -984,7 +1068,7 @@
    "path": "p2m_sweep.py",
    "rests_on": [],
    "role": "generator",
-   "sha256": "8fe42577953f6f71fc2f7dca0ac28010f811e7faadb1d3cb37155add70140243"
+   "sha256": "ad0c42e6dd11f1d144cebd18734aed6b16e2f31860b7ad4ec896e48876d029d3"
   },
   {
    "bytes": 453305,
@@ -1104,6 +1188,34 @@
    "sha256": "7a9e55bb2b786339b7cee044317d0c1a82e7f443f668d2696145529b184b0788"
   },
   {
+   "bytes": 4156,
+   "defs": [
+    {
+     "definition_id": "66ac4c11-f6e1-4e3a-91b6-4c831dbf2cfb",
+     "module": "Definitions.Def_GoldbachSieve",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": "6f63d2bc8e57d86443e1398823f6083d820f32cea3f7feba70722488486157c2",
+     "vendored_path": "Definitions/Def_GoldbachSieve.lean"
+    },
+    {
+     "module": "Mathlib",
+     "pin": {
+      "mathlib_rev": "0df444a360eaa60ab8c11dca51a86af692955474",
+      "source": "prove2me"
+     },
+     "sha256": null
+    }
+   ],
+   "imports": [],
+   "path": "p2m_zone_scan.py",
+   "rests_on": [],
+   "role": "generator",
+   "sha256": "b44310ad4384abeee38e6af3f5af651f087feca38e2bdede5ff62b62d1912c2a"
+  },
+  {
    "bytes": 6699,
    "defs": [
     {
@@ -1132,7 +1244,7 @@
    "sha256": "b4f8c601d7c1078f77127281961545344163577edffc48089f8a4bb7de42b0a0"
   }
  ],
- "generated_at": "2026-12-18T02:30:49Z",
+ "generated_at": "2026-12-18T05:05:55Z",
  "platform": {
   "api_base": "https://prove2.me/api/v1",
   "file_size_limit_bytes": 1048576,
