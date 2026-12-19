@@ -93,7 +93,11 @@ jobs:
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          python p2m_parent_proof.py --parents-file parent_tids_grp04.json --links-file grp04_link_nodes.json --submit --force || true
+          # 不加 --force：父归约只在 80 个 link 全部 Proved、且区间连续覆盖父区间时
+          # 才提交（脚本自己有护栏）。带 --force 会在还有 link 没证时提交，
+          # 平台可能按「分解结构」判 SKETCH_ACCEPTED 把父节点标成 Proved ——
+          # 那等于提前收口（父 Proved = 战区收官），不是我们要的真收口。
+          python p2m_parent_proof.py --parents-file parent_tids_grp04.json --links-file grp04_link_nodes.json --submit || true
 
       - name: Commit refreshed registry
         run: |
