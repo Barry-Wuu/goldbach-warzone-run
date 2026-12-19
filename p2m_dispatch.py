@@ -26,6 +26,12 @@ MAX_TRY = 3
 # 认领表 TTL（秒）：默认 1800。轮次加快后同一 chunk 可能在更长窗口内仍被占用，
 # 可用 P2M_CLAIM_TTL 调长，避免仓库提交冲突导致认领丢失而重复派工。
 CLAIM_TTL = int(os.environ.get('P2M_CLAIM_TTL', '1800'))
+# 拆块任务：出洞的 20 块 chunk 被拆成两个 10 块子节点（split_chunks_grp04.json）。
+# 半块用宽池模板 ext4（素数池 77383#、fOK 上限 5988285455），
+# 因为 ext4 的 PR 字面量比 ext2 大 12.7 KB，20 块塞不进 1 MB 上限。
+SPLIT = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_grp04.json'))
+SPLIT_FOK = os.environ.get('P2M_SPLIT_FOK', '5988285455')
+SPLIT_EMIT = os.environ.get('P2M_SPLIT_EMIT', 'emit_cover20_tight_ext4.py')
 
 
 def log(*a):
@@ -242,6 +248,47 @@ def main():
             continue
         n = int(k.rstrip('b'))
         todo.append({'key': '%s_k%s' % (GRP, k), 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
+
+    # ---- 拆块任务（10 块半节点）：出洞的 chunk 走这条路
+    # 原来的 20 块节点在宽池下装不下（1 MB 上限），拆成两个 10 块节点后
+    # 用 ext4 宽池模板就能把洞补上。
+    try:
+        split = json.load(open(SPLIT, encoding='utf-8')) if os.path.exists(SPLIT) else {}
+    except Exception:
+        split = {}
+    if split:
+        log('拆块登记 %d 个 chunk' % len(split))
+        for k in sorted(split, key=lambda x: int(x)):
+            entry = split[k]
+            for i, h in enumerate(entry.get('halves') or []):
+                htid = h.get('tid')
+                if not htid:
+                    continue
+                key = '%s_k%sb_h%d' % (GRP, k, i + 1)
+                hb0 = int(h.get('b0') or (GRPBASE + (int(k) - 1) * CHUNK + i * 10))
+                hnb = int(h.get('nb') or 10)
+                try:
+                    hst = g('/theorems/%s' % htid).get('status')
+                except Exception:
+                    hst = None
+                if hst == 'Proved':
+                    continue
+                if htid in inflight:
+                    continue
+                if key in claimed:
+                    continue
+                if fails.get(htid, 0) >= MAX_TRY:
+                    log('%s 已失败 %d 次，放弃' % (key, fails[htid]))
+                    continue
+                todo.append({'key': key, 'tid': htid, 'b0': hb0, 'nb': hnb,
+                             'fok': SPLIT_FOK, 'emit': SPLIT_EMIT})
+                cur[key] = {'tid': htid, 'b0': hb0, 'nb': hnb, 'fok': SPLIT_FOK,
+                            'emit': SPLIT_EMIT, 'link': entry.get('link', '')}
+        # 拆块条目也要写进 plan（pipeline 从 plan 读 nb/fok/emit）
+        try:
+            json.dump(cur, open(PLAN, 'w'), indent=1, sort_keys=True)
+        except Exception as e:
+            log('plan write failed: %r' % repr(e)[:80])
     todo.sort(key=lambda x: x['key'])
     room = max(0, a.cap - len(inflight))
     todo = todo[:min(a.max, room)]
