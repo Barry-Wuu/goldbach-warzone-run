@@ -159,7 +159,7 @@ def ensure_split(key):
         return False
     log(key, '出洞且未证 -> 建两个 10 块半节点')
     for h in (1, 2):
-        nm = '%s%sb_h%d' % (PREFIX, kn, h)
+        nm = '%sk%04db_h%d' % (PREFIX, kn, h)
         r = post('/submit-problem', {'problems': [half_prob(kn, h)]})
         jobs = r.get('jobs') or []
         errs = r.get('errors') or []
@@ -168,7 +168,7 @@ def ensure_split(key):
     # 等发布，收集 tid
     tids = []
     for h in (1, 2):
-        nm = '%s%sb_h%d' % (PREFIX, kn, h)
+        nm = '%sk%04db_h%d' % (PREFIX, kn, h)
         tid2 = None
         for _ in range(20):
             tid2 = find_tid(nm)
@@ -181,13 +181,13 @@ def ensure_split(key):
             return False
     b0 = BASE + (kn - 1) * CHUNK
     reg[str(kn)] = {'b0': b0,
-                    'halves': [{'name': '%s%sb_h1' % (PREFIX, kn), 'tid': tids[0],
+                    'halves': [{'name': '%sk%04db_h1' % (PREFIX, kn), 'tid': tids[0],
                                 'b0': b0, 'nb': 10},
-                               {'name': '%s%sb_h2' % (PREFIX, kn), 'tid': tids[1],
+                               {'name': '%sk%04db_h2' % (PREFIX, kn), 'tid': tids[1],
                                 'b0': b0 + 10, 'nb': 10}]}
     json.dump(reg, open(REG, 'w', encoding='utf-8'), indent=1, sort_keys=True)
     for i, h in enumerate(reg[str(kn)]['halves']):
-        plan['%s_k%sb_h%d' % (ZONE, kn, i + 1)] = {
+        plan['%s_k%04db_h%d' % (ZONE, kn, i + 1)] = {
             'tid': h['tid'], 'b0': h['b0'], 'nb': 10,
             'fok': '5988285455', 'emit': 'emit_cover20_tight_ext4.py',
             'link': 's%02d' % ((kn - 1) // 25 + 1), 'name': h['name']}
