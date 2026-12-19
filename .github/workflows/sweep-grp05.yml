@@ -1,8 +1,8 @@
 name: sweep-grp05
 
 on:
-  schedule:
-    - cron: '*/7 * * * *'
+  # 2026-12-19: grp05 已收官（父节点 Proved），去掉 cron 定时，
+  # 免得空转占用仓库级 20 job 名额。需要复跑/重开时用 workflow_dispatch 手动触发。
   workflow_dispatch:
     inputs:
       max_chunks:
