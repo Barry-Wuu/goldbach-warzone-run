@@ -892,3 +892,17 @@ link 归约 sketch 由 sweep 与本地双线自动补：某 link 的 25 个 chun
   开满 6 会话（24 核）剩 ~1460 chunk **约 3h 交完**（平台全部 ACCEPTED 另排队 1–3h）。
 - 用 `NS=N` 跑生成脚本可派生任意份数。后续 agent/用户：Kaggle 验证手机号 → 建 secret
   `P2M_API_KEY` → 6 份导入 → Internet=On/Accelerator=None → 依次 `Save & Run All`。
+
+### 稳定 20 核守护（2026-12-19 08:05 CST）
+
+用户明确诉求：**Kaggle 20 核（5 会话 × 4 核）稳定在线**。实测发现并修正两个问题：
+
+1. **分片洞**：已推的 5 个 worker 用 `NSHARD=6` 却只推了 shard 0–4，shard 5 的 1/6
+   chunk 无 Kaggle 会话负责（靠本地池兜底）。本地补位目录已改为 `NSHARD=5`，覆盖全部 2000。
+2. **硬上限**：5 会话满员时任何 push（含同名覆盖）都会被拒 → 不能热更新分片、不能中断在跑的会话。
+
+`kaggle_fleet_guard.py` —— 每 90s 检查 5 会话状态（带 API key：抽样确认 Proved 占比），
+任何掉线（到点/失败/取消）立即用 `NSHARD=5` 的目录重推补位，始终维持 20 核；
+战区 Proved≥98% 连续两次后自动停。**云端会话不受本地休眠影响**，守护只管掉线补位。
+
+重启：`cd /tmp/wz && python3 -u kaggle_fleet_guard.py > /tmp/wz/guard.out 2>&1 &`
