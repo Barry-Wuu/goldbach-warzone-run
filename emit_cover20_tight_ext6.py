@@ -89,37 +89,46 @@ blocks = [json.load(open(WD + 'p2m_block_%d_packed.json' % B, encoding='utf-8'))
           for B in range(B0, B0 + NB)]
 
 out = ['namespace RSData', '']
+# S/F 合并（在 RSData 里本地定义，不依赖框架版本）：seg 步进检查 + finOK 终检
+# 打包成一个 blockOK 定理，start/pe/Me 等大字面量每块只写一遍（每份证明体
+# 多付 ~450B 的定义行，换来 20 块 × ~1.65KB 的重复字面量，净省 ~32KB）。
+out += [
+    'def blockOK (start fin pe Me pos0 fuel : Nat) (d : List Nat) : Bool :=',
+    '  RSFrame.seg start pe Me pos0 0 d fuel && RSFrame.finOK start fin pe Me',
+    '',
+    'theorem blockOK_cov (start fin pe Me pos0 fuel : Nat) (d : List Nat)',
+    '    (h : blockOK start fin pe Me pos0 fuel d = true) (hI : RSFrame.Inv start pos0 0) :',
+    '    ∀ n, start ≤ n → n < fin → n % 2 = 0 → RSFrame.Cov n := by',
+    '  simp only [blockOK, Bool.and_eq_true] at h',
+    '  exact RSFrame.fin_sound start fin pe Me h.2',
+    '    (RSFrame.seg_sound start pe Me fuel pos0 0 d h.1 hI)',
+    '',
+]
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
     Me, fuel = P['finalM'], P['fuel']
     ch = P['chunks']
     out.append('def D%d : List Nat := [%s]' % (i, ','.join('0x' + c for c in ch)))
-    out.append('theorem S%d : RSFrame.seg %d %d %s %d 0x0 D%d %d = true := by decide +kernel'
-               % (i, start, pe, Me, pos0, i, fuel))
-    out.append('theorem F%d : RSFrame.finOK %d %d %d %s = true := by decide +kernel'
-               % (i, start, end, pe, Me))
+    out.append('theorem B%d : blockOK %d %d %d %s %d D%d %d = true := by decide +kernel'
+               % (i, start, end, pe, Me, pos0, i, fuel))
     out.append('')
 
-out.append('theorem cov : ∀ n, %d ≤ n → n < %d → n %% 2 = 0 → RSFrame.Cov n := by'
-           % (B0 * 1000000, (B0 + NB) * 1000000))
+out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str((B0 + NB) * 1000000) + ' → n % 2 = 0 → RSFrame.Cov n := by')
 out.append('  intro n hn1 hn2 hn3')
 ind = '  '
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
-    hI = ('have hI%d : RSFrame.Inv %d %d 0 := RSFrame.inv_init %d %d (by norm_num) (by norm_num)'
-          % (i, start, pos0, start, pos0))
-    hS = 'have hS%d := RSFrame.seg_sound _ _ _ _ _ _ _ S%d hI%d' % (i, i, i)
-    fin = 'exact RSFrame.fin_sound _ _ _ _ F%d hS%d n (by omega) (by omega) hn3' % (i, i)
+    # hI/hS/fin 三行合一：inv_init 的两个 norm_num 在 exact 行内完成
+    # （unify 回填 B_i 类型里的字面量后才 elabor，依旧可证）。
+    fin = ('exact blockOK_cov _ _ _ _ _ _ _ B%d'
+           ' (RSFrame.inv_init _ _ (by norm_num) (by norm_num))'
+           ' n (by omega) (by omega) hn3' % i)
     if i < NB - 1:
         out.append(ind + 'by_cases hb%d : n < %d' % (i, end))
-        out.append(ind + '· ' + hI)
-        out.append(ind + '  ' + hS)
-        out.append(ind + '  ' + fin)
+        out.append(ind + '· ' + fin)
         out.append(ind + '·')
         ind += '  '
     else:
-        out.append(ind + hI)
-        out.append(ind + hS)
         out.append(ind + fin)
 out += ['', 'end RSData', '']
 
