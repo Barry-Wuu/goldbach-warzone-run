@@ -43,6 +43,12 @@ NB = 20
 # 用 os.environ.get(k, default) 会得到空串（而不是默认值），后面就再也兜不住了。
 EXT_FOK = os.environ.get('P2M_FOK') or '1350048048'
 EMIT = os.environ.get('P2M_EMIT') or 'emit_cover20_tight_ext2.py'
+# 战区级默认档位：P2M_DEF_FOK / P2M_DEF_EMIT 覆盖上面的默认值
+# （matrix 里的 nb/fok/emit 为空时回落到这里）。
+# grp08 用 ext6（素数池 124200#、fOK 上限 15425888400）作为默认：
+# 它是最宽的一档，20 块 + run5 省流后证明体 885 KB，稳在 1 MB 上限内。
+DEF_FOK = os.environ.get('P2M_DEF_FOK') or EXT_FOK
+DEF_EMIT = os.environ.get('P2M_DEF_EMIT') or EMIT
 # ext3：素数池 42112#、fOK 上限 1773504768（= 42113^2 - 1）
 # 当 ext2 在某个块上留下覆盖洞（q-1 含 > 1.35e9 的素因子）时自动回退
 WIDE_FOK = '1773504768'
@@ -78,6 +84,10 @@ def run(script, arg):
     env = dict(os.environ)
     env['P2M_EXT_FOK'] = EXT_FOK
     env['P2M_NB'] = str(NB)
+    # run5：Me 掩码尾部连续 '5' 游程压成递归表达式（省 ~1.05 KB/块，20 块 ~21 KB）。
+    # 由 P2M_RUN5 开关透传（默认 off 保持裸 hex 字面量，行为不变）。
+    if os.environ.get('P2M_RUN5'):
+        env['P2M_RUN5'] = os.environ['P2M_RUN5']
     if IMPORT_FW:
         env['P2M_IMPORT_FRAMEWORK'] = IMPORT_FW
     if BASE_BOUND:
@@ -116,14 +126,15 @@ def main():
     # 参数静默回落到默认 ext2（池子只有 3.2 万），宽池半节点照样按窄池跑，
     # 直接在覆盖洞上失败（还查不到原因）。
     NB = int(os.environ.get('P2M_NB') or info.get('nb') or 20)
-    EXT_FOK = str(os.environ.get('P2M_FOK') or info.get('fok') or EXT_FOK)
-    EMIT = str(os.environ.get('P2M_EMIT') or info.get('emit') or EMIT)
+    EXT_FOK = str(os.environ.get('P2M_FOK') or info.get('fok') or DEF_FOK)
+    EMIT = str(os.environ.get('P2M_EMIT') or info.get('emit') or DEF_EMIT)
     # 框架作为平台 Definition 导入（solution 只内联参数）：
     # 2026-12-19 另一会话做出的改造，grp16 上已验证 ACCEPTED。
     # 宽池模板（ext4/5/6）的 PR 字面量比 ext2 大十几 KB，20 块时内联框架会超 1 MB，
     # 导入定义后只留数据，省 50+ KB，正好把 20 块宽池塞回上限内。
     global IMPORT_FW
-    IMPORT_FW = str(os.environ.get('P2M_IMPORT_FW') or info.get('import_fw') or '')
+    IMPORT_FW = str(os.environ.get('P2M_IMPORT_FW') or info.get('import_fw')
+                    or os.environ.get('P2M_DEF_IMPORT_FW') or '')
     if not tid or not B0:
         raise RuntimeError('no tid/b0 for %s (plan=%s)' % (KEY, info))
     # 整 chunk 共用一份基准素数表（取最后一块的界，是前面各块的超集）

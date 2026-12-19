@@ -28,11 +28,13 @@ WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
 from p2m_ci_api import g, post
 
-GRP = 'grp05'
+# 参数化：GRP / BASE / PARENT_TID 可用环境变量覆盖（grp05 为默认值），
+# 这样同一份脚本可服务 grp07/grp08 等后续战区。
+GRP = os.environ.get('P2M_GRP', 'grp05')
 PART = 'part_3'
-BASE = 52160000
+BASE = int(os.environ.get('P2M_GRPBASE', '52160000'))
 GRPBASE = BASE          # natural_language() 沿用 grp04 的函数体，用这个名字
-PARENT_TID = 'bb403646-228d-5a3c-9c0c-6a37a77cc3c4'
+PARENT_TID = os.environ.get('P2M_PARENT_TID', 'bb403646-228d-5a3c-9c0c-6a37a77cc3c4')
 PARENT_NAME = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s' % (PART, GRP)
 PREFIX = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
 PREAMBLE = 'import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Parity'
@@ -46,11 +48,11 @@ BATCH = int(os.environ.get('P2M_BATCH', '25'))
 BATCH_PAUSE = float(os.environ.get('P2M_BATCH_PAUSE', '4'))
 RETRY_BACKOFF = float(os.environ.get('P2M_RETRY_BACKOFF', '20'))
 
-IDS = os.path.join(WD, 'all_grp05_ids.json')
-PLAN = os.path.join(WD, 'chunk_plan_grp05.json')
-LINKS = os.path.join(WD, 'grp05_all_links.json')
-OPEN_LINKS = os.path.join(WD, 'grp05_open_links.json')
-PARENTS = os.path.join(WD, 'parent_tids_grp05.json')
+IDS = os.path.join(WD, 'all_%s_ids.json' % GRP)
+PLAN = os.path.join(WD, 'chunk_plan_%s.json' % GRP)
+LINKS = os.path.join(WD, '%s_all_links.json' % GRP)
+OPEN_LINKS = os.path.join(WD, '%s_open_links.json' % GRP)
+PARENTS = os.path.join(WD, 'parent_tids_%s.json' % GRP)
 SOURCE_TMPL = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, Math. Comp. 70 (2001), '
                '1745-1749, https://doi.org/10.1096/S0025-5718-00-01290-4, Section 2 (the segmented '
                'sieve: every even n in a block is p + q with p a small prime and q a sieve survivor); '
@@ -60,7 +62,7 @@ SOURCE = SOURCE_TMPL % (PART, GRP)
 
 
 def log(*a):
-    print('[prep05 %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
+    print('[prep %s %s]' % (GRP, time.strftime('%H:%M:%S')), *a, flush=True)
 
 
 def link_name(s, suffix=''):
