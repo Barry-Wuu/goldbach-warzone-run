@@ -71,12 +71,15 @@ def save_st(st):
 
 
 BASE_BOUND = 0
+IMPORT_FW = ''
 
 
 def run(script, arg):
     env = dict(os.environ)
     env['P2M_EXT_FOK'] = EXT_FOK
     env['P2M_NB'] = str(NB)
+    if IMPORT_FW:
+        env['P2M_IMPORT_FRAMEWORK'] = IMPORT_FW
     if BASE_BOUND:
         env['P2M_BASE_BOUND'] = str(BASE_BOUND)
     r = subprocess.run([PY, os.path.join(WD, script), str(arg)], cwd=WD, env=env,
@@ -115,6 +118,12 @@ def main():
     NB = int(os.environ.get('P2M_NB') or info.get('nb') or 20)
     EXT_FOK = str(os.environ.get('P2M_FOK') or info.get('fok') or EXT_FOK)
     EMIT = str(os.environ.get('P2M_EMIT') or info.get('emit') or EMIT)
+    # 框架作为平台 Definition 导入（solution 只内联参数）：
+    # 2026-12-19 另一会话做出的改造，grp16 上已验证 ACCEPTED。
+    # 宽池模板（ext4/5/6）的 PR 字面量比 ext2 大十几 KB，20 块时内联框架会超 1 MB，
+    # 导入定义后只留数据，省 50+ KB，正好把 20 块宽池塞回上限内。
+    global IMPORT_FW
+    IMPORT_FW = str(os.environ.get('P2M_IMPORT_FW') or info.get('import_fw') or '')
     if not tid or not B0:
         raise RuntimeError('no tid/b0 for %s (plan=%s)' % (KEY, info))
     # 整 chunk 共用一份基准素数表（取最后一块的界，是前面各块的超集）
@@ -151,8 +160,10 @@ def main():
                         log(msg)
                 break
             except RuntimeError as e:
-                # ext4（宽池）已经是最宽的一档，再退回 ext3 会更窄 —— 直接报错
-                if 'no restorable q' not in str(e) or attempt == 1 or 'ext4' in EMIT:
+                # 已经是宽池模板（ext4/ext5/ext6）时再退回 ext3 会更窄 —— 直接报错
+                WIDE_EMITS = ('ext4', 'ext5', 'ext6')
+                if ('no restorable q' not in str(e) or attempt == 1
+                        or any(w in EMIT for w in WIDE_EMITS)):
                     raise
                 log('出现覆盖洞：放宽 fr 上限到 %s 并切 ext3 模板重跑' % WIDE_FOK)
                 EXT_FOK = WIDE_FOK
