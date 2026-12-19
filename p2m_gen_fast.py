@@ -76,21 +76,27 @@ def _make_cert(q, verify=True):
         return None
     items = sorted(f.items(), key=lambda kv: -kv[0])   # 素因子降序
 
+    powers = []
+    for p, e in items:
+        pw = [1] * (e + 1)
+        for k in range(1, e + 1):
+            pw[k] = pw[k - 1] * p
+        powers.append(pw)
     cands = []           # 全部 F > lo_F 的因子组合（F <= n 自然封顶）
     def dfs(idx, cur, used, chosen):
         if cur > lo_F:
             cands.append((cur, list(chosen)))
         if idx >= len(items) or used >= NPS_LIMIT:
             return
-        p, e = items[idx]
-        for fe in range(e, -1, -1):
-            v = cur * (p ** fe)
+        pw = powers[idx]
+        for fe in range(len(pw) - 1, -1, -1):
+            v = cur * pw[fe]
             if v > n:
                 continue
             nu = used + (1 if fe else 0)
             if nu > NPS_LIMIT:
                 continue
-            chosen.append((p, fe))
+            chosen.append((items[idx][0], fe))
             dfs(idx + 1, v, nu, chosen)
             chosen.pop()
     dfs(0, 1, 0, [])
