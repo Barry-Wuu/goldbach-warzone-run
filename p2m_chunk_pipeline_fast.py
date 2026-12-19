@@ -39,8 +39,10 @@ def block_already_proved(b0, nb):
         return False, None
 WORKERS = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 NB = 20
-EXT_FOK = os.environ.get('P2M_FOK', '1350048048')
-EMIT = os.environ.get('P2M_EMIT', 'emit_cover20_tight_ext2.py')
+# 注意用 `or` 兜底：workflow 里普通 chunk 的 P2M_FOK/P2M_EMIT 会渲染成空串，
+# 用 os.environ.get(k, default) 会得到空串（而不是默认值），后面就再也兜不住了。
+EXT_FOK = os.environ.get('P2M_FOK') or '1350048048'
+EMIT = os.environ.get('P2M_EMIT') or 'emit_cover20_tight_ext2.py'
 # ext3：素数池 42112#、fOK 上限 1773504768（= 42113^2 - 1）
 # 当 ext2 在某个块上留下覆盖洞（q-1 含 > 1.35e9 的素因子）时自动回退
 WIDE_FOK = '1773504768'
@@ -106,9 +108,13 @@ def main():
     #   nb=10  -> 这个节点只覆盖 10 个块
     #   fok    -> 证书的 fOK 上限（宽池用 5988285455）
     #   emit   -> 打包脚本（ext4）
-    NB = int(info.get('nb') or os.environ.get('P2M_NB') or 20)
-    EXT_FOK = str(info.get('fok') or EXT_FOK)
-    EMIT = str(info.get('emit') or EMIT)
+    # 优先取 matrix 传下来的环境变量（P2M_NB/P2M_FOK/P2M_EMIT）：
+    # 2026-12-19 实测踩坑 —— plan 的 key 与 matrix key 不一致时 plan 查不到，
+    # 参数静默回落到默认 ext2（池子只有 3.2 万），宽池半节点照样按窄池跑，
+    # 直接在覆盖洞上失败（还查不到原因）。
+    NB = int(os.environ.get('P2M_NB') or info.get('nb') or 20)
+    EXT_FOK = str(os.environ.get('P2M_FOK') or info.get('fok') or EXT_FOK)
+    EMIT = str(os.environ.get('P2M_EMIT') or info.get('emit') or EMIT)
     if not tid or not B0:
         raise RuntimeError('no tid/b0 for %s (plan=%s)' % (KEY, info))
     # 整 chunk 共用一份基准素数表（取最后一块的界，是前面各块的超集）
