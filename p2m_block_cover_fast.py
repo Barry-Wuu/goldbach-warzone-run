@@ -9,14 +9,29 @@ import p2m_gen_fast as p2m_gen
 from p2m_gen import make_cert, seg_primes, base_primes, PSMALL_MAX, SPM3, EV
 
 # 紧凑模式：R<2^23，f<=2^15-1，e<=15，nps<=3，witness a=2
-p2m_gen.R_LIMIT = (1 << 23) - 1
-p2m_gen.PS_F_LIMIT = 32767
-p2m_gen.NPS_LIMIT = 3
-p2m_gen.E_LIMIT = 15
-p2m_gen.WITNESSES = (2, 3)
-# 扩展 fOK 上限（需配合 p2m_tpl_ext.lean 框架）
+#
+# 2026-12-19 修（同一个 bug 的两处）：
+#   1) 这里的 p2m_gen 其实是 p2m_gen_fast 模块（上面 import p2m_gen_fast as p2m_gen），
+#      而真正生成证书的 p2m_gen_fast._make_cert 读的是 **p2m_gen 模块**的常量
+#      （_g.R_LIMIT / _g.PS_F_LIMIT / _g.NPS_LIMIT / _g.E_LIMIT / _g.WITNESSES / _g.F_LIMIT）。
+#      所以紧凑约束与宽池上限全都设错了模块 —— 宽池形同虚设，
+#      而且生成器还能吐出打包器（p2m_pack_tight23.py）会 assert 失败的证书。
+#   2) 约束必须和打包器完全一致，否则 pack 阶段直接 assert。
+import p2m_gen as _real
+_real.R_LIMIT = (1 << 23) - 1
+_real.PS_F_LIMIT = 32767
+_real.NPS_LIMIT = 3
+_real.E_LIMIT = 15
+_real.WITNESSES = (2, 3)
+p2m_gen.R_LIMIT = _real.R_LIMIT
+p2m_gen.PS_F_LIMIT = _real.PS_F_LIMIT
+p2m_gen.NPS_LIMIT = _real.NPS_LIMIT
+p2m_gen.E_LIMIT = _real.E_LIMIT
+p2m_gen.WITNESSES = _real.WITNESSES
+# 扩展 fOK 上限（需配合 p2m_tpl_ext*.lean 框架）。
 if os.environ.get('P2M_EXT_FOK'):
-    p2m_gen.F_LIMIT = int(os.environ['P2M_EXT_FOK'])
+    _real.F_LIMIT = int(os.environ['P2M_EXT_FOK'])
+    p2m_gen.F_LIMIT = _real.F_LIMIT
 
 
 def emask(d, lo):
