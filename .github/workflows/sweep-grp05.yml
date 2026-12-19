@@ -88,6 +88,12 @@ jobs:
           # 池子在下一轮 sweep 跑完前就见底，有 ~4-6 分钟空转（占空比 ~50%）。
           # 一次派 96 个 → 池子可跑 96/14×102s ≈ 583s，覆盖 sweep（~250s）。
           python p2m_dispatch.py --cap 96 --max "${MAX_CHUNKS:-96}" --github-output
+          # 覆盖洞自愈：扫最近失败 job，出洞的 chunk 自动拆两半；
+          # 半节点仍出洞则升级 ext5 宽池（只改 plan，不建新节点）。
+          # 全程 || true：拆块失败不能挡住本轮正常派工。
+          P2M_AUTOSPLIT_WD="$GITHUB_WORKSPACE" P2M_ZONE=grp05 \
+            P2M_PREP=p2m_grp05_prep P2M_PLAN_NAME=chunk_plan_grp05.json \
+            python p2m_auto_split.py || true
 
       - name: Parent reduction
         env:
