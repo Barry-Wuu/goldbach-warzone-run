@@ -51,6 +51,9 @@ from p2m_ci_api import g, post
 ZONE = os.environ.get('P2M_ZONE', 'grp04')
 PREP = os.environ.get('P2M_PREP', 'p2m_grp04_prep')
 PLAN_NAME = os.environ.get('P2M_PLAN_NAME', 'chunk_plan_grp04.json')
+# 半块（10 块）仍出洞时的升级目标：ext5 宽池（池 114031#、fOK 13003297023）
+EXT5_EMIT = 'emit_cover20_tight_ext5.py'
+EXT5_FOK = '13003297023'
 REG = os.path.join(WD, 'split_chunks_%s.json' % ZONE)
 PLAN = os.path.join(WD, PLAN_NAME)
 
@@ -192,8 +195,41 @@ def register(kn, halves, plan, reg):
     push(PLAN_NAME, 'chore(%s): plan 纳入 %d 的半块任务' % (ZONE, kn))
 
 
+def escalate_ext5(key):
+    """半节点（10 块）仍然出洞：不继续拆，直接把 plan 切到 ext5 宽池。
+
+    ext5 = 池 114031#、fOK 13003297023（114032^2-1），10 块文件约 536 KB 仍塞得进
+    1 MB。2026-12-19 实测：grp05 的 k0014b_h1 / k0592b_h1 拆半 + ext4 后还差
+    fr 1.14e10 ~ 1.20e10（ext4 上限 5.99e9），换 ext5 后两次都直接 Proved。
+    """
+    plan = json.load(open(PLAN, encoding='utf-8'))
+    e = plan.get(key)
+    if not e:
+        log(key, 'plan 里没有条目，跳过')
+        return False
+    if e.get('emit') == EXT5_EMIT:
+        log(key, '已经是 ext5 仍失败 -> 只能人工看洞（可能要继续拆成 5 块）')
+        return False
+    try:
+        st = g('/theorems/' + e['tid']).get('status')
+    except Exception:
+        st = None
+    if st == 'Proved':
+        log(key, '已被证过，不需要处理')
+        return False
+    e['emit'] = EXT5_EMIT
+    e['fok'] = EXT5_FOK
+    json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+    push(PLAN_NAME, 'chore(%s): %s 半块升级 ext5 宽池（fOK %s）' % (ZONE, key, EXT5_FOK))
+    log(key, '已切到 ext5（fOK %s），下一轮 CI 直接派工' % EXT5_FOK)
+    return True
+
+
 def ensure_split(key):
     """给一个出洞的 chunk 建两个半节点；返回是否成功登记。"""
+    # 半节点还出洞：20 拆 10 已经做过，改走 ext5 宽池（不继续拆块，10 块仍能塞进 1MB）
+    if '_h' in key:
+        return escalate_ext5(key)
     k = key.split('_k')[1].rstrip('b')
     kn = int(k)
     try:
