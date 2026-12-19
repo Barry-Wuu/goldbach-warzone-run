@@ -3,14 +3,14 @@
   "nb": 20,
   "fok": "5988283455",
   "emit": "emit_cover20_tight_ext4.py",
-  "import_fw": "RSFrame_grp14_lib_v2",
+  "import_fw": "RSFrame_lib",
   "note": "hole at block 52181315, min restorable fr=3905787073 < ext4 limit 5988283455"
  },
  "grp05_k1150b": {
   "nb": 20,
   "fok": "5988283455",
   "emit": "emit_cover20_tight_ext4.py",
-  "import_fw": "RSFrame_grp14_lib_v2",
+  "import_fw": "RSFrame_lib",
   "note": "hole at block 52182988, min restorable fr=4202205517 < ext4 limit 5988283455"
  }
 }
