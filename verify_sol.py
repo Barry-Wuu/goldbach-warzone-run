@@ -7,7 +7,7 @@ certOK 全部条件（fOK / Pocklington 阶条件 / q<(F+1)^2）。
 
 用法: python verify_sol.py <solution.lean>
 """
-import re, sys
+import os, re, sys
 sys.path.insert(0, '/workspace/warzone')
 from p2m_gen import SPM3, EV
 from p2m_fastfactor import isprime
@@ -105,14 +105,22 @@ def main():
     src = open(path, encoding='utf-8').read()
     global F_LIMIT
     global F_LIMIT, POOL_MAX, PR_TIER
+    # 环境变量优先：定义导入（框架不内联）的 solution 里没有 fOK 字面量，
+    # 探测不到，调用方必须按模板显式传参（见 p2m_tpl_params.py）。
+    if os.environ.get('P2M_FOK_LIMIT'):
+        F_LIMIT = int(os.environ['P2M_FOK_LIMIT'])
+    if os.environ.get('P2M_POOL_MAX'):
+        POOL_MAX = int(os.environ['P2M_POOL_MAX'])
+    if os.environ.get('P2M_PR_TIER'):
+        PR_TIER = int(os.environ['P2M_PR_TIER'])
     m = re.search(r'Nat\.ble f (\d+)', src)
-    if m:
+    if m and not os.environ.get('P2M_FOK_LIMIT'):
         F_LIMIT = int(m.group(1))
     m = re.search(r'allg PR 1 (\d+) 20', src)
-    if m:
+    if m and not os.environ.get('P2M_POOL_MAX'):
         POOL_MAX = int(m.group(1)) + 1
     m = re.search(r'cond \(Nat\.blt f (\d+)\) \(Nat\.factorial \d+\) PR', src)
-    if m:
+    if m and not os.environ.get('P2M_PR_TIER'):
         PR_TIER = int(m.group(1))
     print('fOK: limit=%d pool_max=%d pr_tier=%d' % (F_LIMIT, POOL_MAX, PR_TIER))
     # 命题结构自检：Lean 命题里的 /\ 后面必须换行，
