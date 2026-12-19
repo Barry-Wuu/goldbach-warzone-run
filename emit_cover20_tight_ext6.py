@@ -31,6 +31,11 @@ TPL = os.environ.get('P2M_TPL', 'p2m_tpl_ext6.lean')
 _RAW_FW = os.environ.get('P2M_IMPORT_FRAMEWORK', '')
 IMPORT_FW = ('' if _RAW_FW.strip().lower() in ('inline', 'none', 'off')
              else (_RAW_FW.strip() or 'RSFrame_lib'))
+# 可选：把每个 Me 掩码的**尾部连续 5 游程**压成 run5 递归表达式，省 ~20.9 KB/20 块。
+# 掩码十六进制位只取 {0,1,4,5}（每 2bit = 00/01/10/11），Me 的尾部是长游程 '5'，
+# 写成 `0x<prefix> * 16^k + run5 k`（run5 k = 十六进制 k 个 5 的 Nat）。
+# 默认 off 保持裸 hex 字面量（行为不变）；P2M_RUN5=1 时开启。
+RUN5 = os.environ.get('P2M_RUN5', '').strip().lower() in ('1', 'true', 'on', 'yes')
 
 
 def strip_comments(text):
@@ -89,6 +94,15 @@ blocks = [json.load(open(WD + 'p2m_block_%d_packed.json' % B, encoding='utf-8'))
           for B in range(B0, B0 + NB)]
 
 out = ['namespace RSData', '']
+if RUN5:
+    # run5 是结构递归（k+1 上的 Nat 递归），kernel 在 decide 时逐层展开：
+    # run5 0 = 0, run5 (k+1) = run5 k * 16 + 5，即十六进制 k 个 '5' 的 Nat。
+    out += [
+        'def run5 : Nat → Nat',
+        '  | 0 => 0',
+        '  | k + 1 => run5 k * 16 + 5',
+        '',
+    ]
 # S/F 合并（在 RSData 里本地定义，不依赖框架版本）：seg 步进检查 + finOK 终检
 # 打包成一个 blockOK 定理，start/pe/Me 等大字面量每块只写一遍（每份证明体
 # 多付 ~450B 的定义行，换来 20 块 × ~1.65KB 的重复字面量，净省 ~32KB）。
@@ -109,8 +123,18 @@ for i, P in enumerate(blocks):
     Me, fuel = P['finalM'], P['fuel']
     ch = P['chunks']
     out.append('def D%d : List Nat := [%s]' % (i, ','.join('0x' + c for c in ch)))
-    out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
-               % (i, start, end, pe, Me, pos0, fuel, i))
+    if RUN5:
+        # Me 掩码的 hex 位只取 {0,1,4,5}；尾部是连续 '5' 游程（>800 位），
+        # 拆成 0x<prefix> * 16^k + run5 k，让 kernel 求值（表达式恒等于裸 hex）。
+        mx = Me[2:]            # 去掉 '0x'
+        k = len(mx) - len(mx.rstrip('5'))
+        prefix = mx[:len(mx) - k]
+        me_expr = '(%s * 16 ^ %d + run5 %d)' % ('0x' + prefix, k, k)
+        out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
+                   % (i, start, end, pe, me_expr, pos0, fuel, i))
+    else:
+        out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
+                   % (i, start, end, pe, Me, pos0, fuel, i))
     out.append('')
 
 out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str((B0 + NB) * 1000000) + ' → n % 2 = 0 → RSFrame.Cov n := by')
