@@ -150,6 +150,11 @@ jobs:
           P2M_TID: ${{ matrix.tid }}
           P2M_B0: ${{ matrix.b0 }}
           P2M_PLAN: chunk_plan_grp05.json
+          # 半块任务（拆成 10 块）的参数直接由 matrix 传下来：
+          # 普通 chunk 这三个变量为空，pipeline 回落到 plan / 默认值。
+          P2M_NB: ${{ matrix.nb }}
+          P2M_FOK: ${{ matrix.fok }}
+          P2M_EMIT: ${{ matrix.emit }}
           P2M_NOWAIT: '1'
           # 平台裁决时延中位 187s（最快 24s），等满 90s 纯属浪费 runner：
           # 30s 足够抓到「秒失败」（CE 之类），其余交给平台异步裁决。
