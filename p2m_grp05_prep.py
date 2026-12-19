@@ -31,7 +31,7 @@ from p2m_ci_api import g, post
 # 参数化：GRP / BASE / PARENT_TID 可用环境变量覆盖（grp05 为默认值），
 # 这样同一份脚本可服务 grp07/grp08 等后续战区。
 GRP = os.environ.get('P2M_GRP', 'grp05')
-PART = 'part_3'
+PART = os.environ.get('P2M_PART', 'part_3')
 BASE = int(os.environ.get('P2M_GRPBASE', '52160000'))
 GRPBASE = BASE          # natural_language() 沿用 grp04 的函数体，用这个名字
 PARENT_TID = os.environ.get('P2M_PARENT_TID', 'bb403646-228d-5a3c-9c0c-6a37a77cc3c4')
@@ -316,6 +316,8 @@ def main():
                 log('link s%02d 的 chunk 提交完毕（累计 %d）' % (s, len(made)))
 
     # ---- 回收 tid + 落盘
+    # --stage links 时 chunk 阶段没跑，made 未定义；收尾无条件引用会 UnboundLocalError。
+    made = locals().get('made', [])
     link_names = [n for n in links.keys()]
     chunk_ids = {}
     # 先按名字找回 chunk 的后缀（plain 还是 b）
