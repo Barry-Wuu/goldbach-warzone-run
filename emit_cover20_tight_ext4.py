@@ -19,6 +19,10 @@ WD = os.path.dirname(os.path.abspath(__file__)) + '/'
 B0 = int(sys.argv[1]) if len(sys.argv) > 1 else 52905000
 NB = int(os.environ.get('P2M_NB', '20'))
 TPL = os.environ.get('P2M_TPL', 'p2m_tpl_ext4.lean')
+# 可选：把 RSFrame framework 抽成平台 Definition，solution 只留一行 import + 参数，
+# 省 38 KB（解决 ext4 宽池 20 块贴 1MB 上限的问题）。默认空=内联 framework，行为不变。
+# 已验证：import Definitions.Def_RSFrame_grp14_lib_v2 + RSData 在 grp14 测试节点 ACCEPTED。
+IMPORT_FW = os.environ.get('P2M_IMPORT_FRAMEWORK', '')
 
 
 def strip_comments(text):
@@ -123,7 +127,13 @@ out.append('theorem solution %s := by' % STMT)
 out.append('  exact RSFrame.block_of_cov %d %d RSData.cov b hb hlo hhi' % (B0, B0 + NB))
 out.append('')
 
-body = framework + chr(10) + chr(10).join(out)
+if IMPORT_FW:
+    # framework 已作为 Definition 发布；solution 只 import 它 + 内联 RSData 参数。
+    # 注意：该 Definition 必须是用本脚本替换逻辑（15-bit pairs/seg）生成的那版，
+    # 否则 seg 签名与 S_i 参数不匹配会 CE。
+    body = 'import Definitions.Def_' + IMPORT_FW + chr(10) + chr(10).join(out)
+else:
+    body = framework + chr(10) + chr(10).join(out)
 # 自检：命题里的 /\ 必须是「反斜杠 + 换行」，
 # 否则 Python 里 '\' + 换行 会被当成续行，Lean 命题会被拼成一行而 CE。
 assert 'Nat.Prime) p /' + chr(92) + chr(10) in body, 'statement /\\ broken'
