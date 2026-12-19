@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""grp05 战区备料（part_3, base 52160000）。
+
+grp04 收官后接着冲 grp05：父节点
+  Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp05
+  (bb403646-228d-5a3c-9c0c-6a37a77cc3c4) 已存在，区间 b ∈ [52160000, 52200000)
+  （= 块 52160000-52199999，40,000 块），但分解树是空的 —— 全新战区。
+
+本脚本：
+  1) 建 80 个 link 节点（s01..s80，每个 500 块）
+  2) 建 2000 个 chunk 节点（k0001..k2000，每个 20 块）
+  3) 平台名字被预留时自动改用 b 变体（grp04 全层 plain 名都被预留）
+  4) 回收每个节点的 theorem_id，写出
+     all_grp05_ids.json / chunk_plan_grp05.json / grp05_all_links.json /
+     grp05_open_links.json / parent_tids_grp05.json（CI 直接用）
+
+用法：
+  python p2m_grp05_prep.py --dry-run        # 只看现状
+  python p2m_grp05_prep.py --stage links    # 只建 link
+  python p2m_grp05_prep.py --stage chunks   # 只建 chunk
+  python p2m_grp05_prep.py                  # 全建（默认）
+"""
+import argparse, json, os, re, sys, time
+from concurrent.futures import ThreadPoolExecutor
+
+WD = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, WD)
+from p2m_ci_api import g, post
+
+GRP = 'grp05'
+PART = 'part_3'
+BASE = 52160000
+GRPBASE = BASE          # natural_language() 沿用 grp04 的函数体，用这个名字
+PARENT_TID = 'bb403646-228d-5a3c-9c0c-6a37a77cc3c4'
+PARENT_NAME = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s' % (PART, GRP)
+PREFIX = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
+PREAMBLE = 'import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Parity'
+TAGS = ['computational-number-theory', 'goldbach', 'richstein', 'sieve']
+LINK_BLOCKS = 500
+CHUNK = 20
+NLINK = 80
+NCHUNK = 25
+TOTAL_CHUNK = NLINK * NCHUNK
+BATCH = int(os.environ.get('P2M_BATCH', '25'))
+BATCH_PAUSE = float(os.environ.get('P2M_BATCH_PAUSE', '4'))
+RETRY_BACKOFF = float(os.environ.get('P2M_RETRY_BACKOFF', '20'))
+
+IDS = os.path.join(WD, 'all_grp05_ids.json')
+PLAN = os.path.join(WD, 'chunk_plan_grp05.json')
+LINKS = os.path.join(WD, 'grp05_all_links.json')
+OPEN_LINKS = os.path.join(WD, 'grp05_open_links.json')
+PARENTS = os.path.join(WD, 'parent_tids_grp05.json')
+SOURCE_TMPL = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, Math. Comp. 70 (2001), '
+               '1745-1749, https://doi.org/10.1096/S0025-5718-00-01290-4, Section 2 (the segmented '
+               'sieve: every even n in a block is p + q with p a small prime and q a sieve survivor); '
+               'contiguous block-range subgoal of the parent '
+               '`Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s')
+SOURCE = SOURCE_TMPL % (PART, GRP)
+
+
+def log(*a):
+    print('[prep05 %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def link_name(s, suffix=''):
+    return PREFIX + 's%02d' % s + suffix
+
+
+def chunk_name(k, suffix=''):
+    return PREFIX + 'k%04d' % k + suffix
+
+
+def link_b0(s):
+    return BASE + (s - 1) * LINK_BLOCKS
+
+
+def chunk_b0(k):
+    return BASE + (k - 1) * CHUNK
+
+
+def short(name):
+    return name.split('.')[-1]
+
+
+def theorem_body(shortname, lo, hi):
+    return ("""namespace Richstein2001
+theorem %s (b : Nat) (hb : b < 400000001)
+    (hlo : %d <= b) (hhi : b < %d) :
+    forall (n : Nat), Membership.mem ((Finset.Icc (max 4 (b * 1000000))
+      (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1))).filter (fun n => Even n)) n ->
+      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\\
+        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)
+          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\
+          n = p + q := by sorry
+end Richstein2001""" % (shortname, lo, hi))
+
+
+def natural_language(lo, hi, role, parent_ref):
+    return ("For every block index $b$ with\n\n$$\n%d\\le b<%d,\n$$\n\n"
+            "every even integer $n$ with $\\max(4,10^6 b)\\le n\\le "
+            "\\min(4\\cdot10^{14},10^6(b+1)-1)$ can be written as $n=p+q$ with $p$ a prime, "
+            "$2\\le p\\le 5569$, and $q$ a survivor of the sieve by the primes up to "
+            "$2\\cdot10^7$ on $[10^6 b-5569,\\ \\min(4\\cdot10^{14},10^6(b+1)-1)$] "
+            "(\\x60GoldbachSieve.survivors\\x60).\n\n"
+            "Role: %s of \\x60%s\\x60 "
+            "(blocks %d-%d); the block indices %d-%d are proved together in "
+            "one file, as self-contained coverage walks, one per block, each cut at the "
+            "block boundary.\n\n"
+            "Key steps: every prime \\x60q\\x60 used by the walk is certified by Pocklington's "
+            "criterion, packaged as a Pocklington record $(a, R, f_i^{e_i})$ with the order "
+            "condition $a^{F/f}\\not\\equiv 1 \\pmod q$; the frame \\x60RSFrame\\x60 re-derives "
+            "primality of \\x60q\\x60 from the record alone, so no external primality table is "
+            "trusted. The walk maintains an invariant: every even integer below the current "
+            "position is already a sum $p + q$ with $p$ a prime $\\le 5569$, and the bitmask $M$"
+            "records which of the next even positions are covered. A step of length $d$ moves the "
+            "position to $q + 3$ with $q = \\mathrm{pos} + d - 3$, requires the even positions in "
+            "the step to be covered already, and then adds the translate $q + p$ for every prime "
+            "$p \\le 5569$, i.e. the fixed mask \\x60SPM3\\x60."
+            % (lo, hi, role, parent_ref, GRPBASE, GRPBASE + NLINK * LINK_BLOCKS - 1, lo, hi - 1))
+
+
+# source 里必须写 "the parent `X`" —— 平台靠这个措辞把节点自动挂到父节点的分解树上。
+# （grp16 的 s43 从未提交过证明却已出现在父树的 80 个 children 里，说明挂树发生在
+#   发布时，依据 source 的父引用，而不是靠提交证明。）
+SOURCE_TMPL = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, Math. Comp. 70 (2001), '
+               '1745-1749, https://doi.org/10.1096/S0025-5718-00-01290-4, Section 2 (the segmented '
+               'sieve: every even n in a block is p + q with p a small prime and q a sieve survivor); '
+               'contiguous block-range subgoal of the parent '
+               '`Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s`')
+SOURCE = SOURCE_TMPL % (PART, GRP)
+
+
+def link_prob(s, suffix=''):
+    nm = link_name(s, suffix)
+    lo = link_b0(s)
+    return {
+        'theorem_name': nm,
+        'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (%s link %d%s of 80)'
+                         % (lo, lo + LINK_BLOCKS - 1, GRP, s, suffix),
+        'formal_statement': theorem_body(short(nm), lo, lo + LINK_BLOCKS),
+        'natural_language_statement': natural_language(
+            lo, lo + LINK_BLOCKS, 'one of the 80 contiguous 500-block links', PARENT_NAME),
+        'preamble': PREAMBLE,
+        'source': SOURCE,
+        'tags': TAGS,
+    }
+
+
+def chunk_prob(k, suffix=''):
+    nm = chunk_name(k, suffix)
+    lo = chunk_b0(k)
+    link = 's%02d' % ((k - 1) // NCHUNK + 1)
+    return {
+        'theorem_name': nm,
+        'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (%s chunk %d%s of 2000)'
+                         % (lo, lo + CHUNK - 1, GRP, k, suffix),
+        'formal_statement': theorem_body(short(nm), lo, lo + CHUNK),
+        'natural_language_statement': natural_language(
+            lo, lo + CHUNK,
+            'one of the 25 contiguous 20-block chunks of link %s' % link,
+            PREFIX + link),
+        'preamble': PREAMBLE,
+        'source': SOURCE,
+        'tags': TAGS,
+    }
+
+
+def err_names(errors):
+    out = []
+    for e in errors or []:
+        m = re.search(r'theorem_name \*"([^"]+)\*"', str(e))
+        if not m:
+            m = re.search(r'theorem_name "([^"]+)"', str(e))
+        if m:
+            out.append(m.group(1))
+    return out
+
+
+def submit(problems, tag):
+    try:
+        r = post('/submit-problem', {'problems': problems})
+    except Exception as e:
+        log('%s submit FAILED %r' % (tag, e))
+        time.sleep(BATCH_PAUSE)
+        return [], []
+    jobs = r.get('jobs') or []
+    errs = r.get('errors') or []
+    log('%s -> %d queued, %d errors' % (tag, len(jobs), len(errs)))
+    if errs:
+        log('    err: %s' % str(errs[0])[:160])
+    return jobs, err_names(errs)
+
+
+def find_tid(name):
+    """按名字查 theorem_id。
+
+    平台检索对长串分词会失效（只按最后 1-2 段查），所以用短后缀查、再按全名比对。
+    """
+    suffix = '_'.join(name.split('_')[-2:]) if name.count('_') > 1 else name.split('_')[-1]
+    for off in (0, 100):
+        try:
+            r = g('/theorems?limit=100&view=compact&q=%s&offset=%d' % (suffix, off))
+        except Exception:
+            return None
+        for t in (r.get('theorems') or []):
+            if t.get('theorem_name') == name:
+                return t.get('theorem_id')
+        if len(r.get('theorems') or []) < 100:
+            break
+    return None
+
+
+def collect_tids(names, workers=12):
+    out = {}
+    def q(n):
+        return n, find_tid(n)
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for n, tid in ex.map(q, names):
+            if tid:
+                out[n] = tid
+    return out
+
+
+def ensure_node(name, prob, tag):
+    # 确保节点存在，返回 theorem_id（已存在就直接用）
+    tid = find_tid(name)
+    if tid:
+        return tid
+    jobs, names = submit([prob], tag)
+    if not jobs:
+        return None
+    for _ in range(24):
+        time.sleep(8)
+        tid = find_tid(name)
+        if tid:
+            return tid
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--stage', default='all', choices=['all', 'links', 'chunks'])
+    ap.add_argument('--start', type=int, default=1, help='从第几个 chunk 开始建')
+    a = ap.parse_args()
+
+    links = {}
+    try:
+        links.update(json.load(open(LINKS, encoding='utf-8')))
+    except Exception:
+        pass
+    ids = {}
+    try:
+        ids.update(json.load(open(IDS, encoding='utf-8')))
+    except Exception:
+        pass
+
+    # ---- link
+    if a.stage in ('all', 'links'):
+        todo = []
+        for s in range(1, NLINK + 1):
+            nm = link_name(s)
+            if nm in links:
+                continue
+            todo.append(s)
+        log('link：待建 %d 个' % len(todo))
+        for s in todo:
+            if a.dry_run:
+                continue
+            tid = ensure_node(link_name(s), link_prob(s), 'link s%02d' % s)
+            if tid:
+                links['s%02d' % s] = tid
+            else:
+                tid = ensure_node(link_name(s, 'b'), link_prob(s, 'b'), 'link s%02d(b)' % s)
+                if tid:
+                    links['s%02db' % s] = tid
+            time.sleep(BATCH_PAUSE)
+        json.dump({k: v for k, v in links.items() if v},
+                  open(LINKS, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+
+    # ---- chunk
+    if a.stage in ('all', 'chunks'):
+        made = []
+        for s in range(1, NLINK + 1):
+            first = 1 + (s - 1) * NCHUNK
+            part = [k for k in range(first, first + NCHUNK) if k >= a.start]
+            for i in range(0, len(part), BATCH):
+                ks = part[i:i + BATCH]
+                if a.dry_run:
+                    continue
+                probs = [chunk_prob(k) for k in ks]
+                jobs, names = submit(probs, 'chunks k%d..k%d' % (ks[0], ks[-1]))
+                for j in jobs:
+                    nm = j.get('name') or j.get('theorem_name')
+                    for k in ks:
+                        if nm == chunk_name(k):
+                            made.append(chunk_name(k))
+                retry = [k for k in ks if chunk_name(k) in names]
+                if retry:
+                    probs2 = [chunk_prob(k, 'b') for k in retry]
+                    jobs2, names2 = submit(probs2, 'chunks(b) k%d..k%d' % (retry[0], retry[-1]))
+                    for j in jobs2:
+                        nm = j.get('name') or j.get('theorem_name')
+                        for k in retry:
+                            if nm == chunk_name(k, 'b'):
+                                made.append(chunk_name(k, 'b'))
+                    # 已经存在（报 already exists）也算登记，保证重跑幂等
+                    for k in retry:
+                        if chunk_name(k, 'b') in names2:
+                            made.append(chunk_name(k, 'b'))
+                time.sleep(BATCH_PAUSE)
+            if s % 10 == 0:
+                log('link s%02d 的 chunk 提交完毕（累计 %d）' % (s, len(made)))
+
+    # ---- 回收 tid + 落盘
+    link_names = [n for n in links.keys()]
+    chunk_ids = {}
+    # 先按名字找回 chunk 的后缀（plain 还是 b）
+    for k in range(1, TOTAL_CHUNK + 1):
+        for suf in ('', 'b'):
+            nm = chunk_name(k, suf)
+            key = '%04d%s' % (k, suf)
+            if key in ids or nm in made:
+                chunk_ids[key] = nm
+                break
+    log('待回收 tid：link %d + chunk %d' % (len(link_names), len(chunk_ids)))
+    tids = collect_tids(link_names + list(chunk_ids.values()))
+    log('回收 %d 个 tid' % len(tids))
+
+    for lab in list(links):
+        m = re.match(r'^s(\d+)([a-z]?)$', lab)
+        if not m:
+            continue
+        nm = link_name(int(m.group(1)), m.group(2))
+        if nm in tids:
+            links[lab] = tids[nm]
+    json.dump(links, open(LINKS, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+
+    ids_out = {}
+    for key, nm in chunk_ids.items():
+        if nm in tids:
+            ids_out[key] = tids[nm]
+    json.dump(ids_out, open(IDS, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+    log('ids: %d，links: %d' % (len(ids_out), len([v for v in links.values() if v])))
+
+    plan = {}
+    for key, tid in ids_out.items():
+        n = int(key.rstrip('b'))
+        plan['%s_k%s' % (GRP, key)] = {'tid': tid, 'b0': chunk_b0(n),
+                                       'link': 's%02d' % ((n - 1) // NCHUNK + 1),
+                                       'name': chunk_name(n, 'b' if key.endswith('b') else '')}
+    json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+    log('plan: %d 条' % len(plan))
+
+    # 未证 link（CI 的 sketch 阶段要用）
+    openl = {}
+    for lab, tid in sorted(links.items()):
+        if not tid:
+            continue
+        try:
+            st = g('/theorems/%s' % tid).get('status')
+        except Exception:
+            st = None
+        if st != 'Proved':
+            openl[lab] = tid
+    json.dump(openl, open(OPEN_LINKS, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+    log('未证 link: %d' % len(openl))
+
+    json.dump({GRP: PARENT_TID}, open(PARENTS, 'w', encoding='utf-8'), indent=1)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
