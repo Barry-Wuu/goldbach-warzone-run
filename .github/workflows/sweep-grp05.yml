@@ -1,0 +1,218 @@
+name: sweep-grp05
+
+on:
+  schedule:
+    - cron: '*/7 * * * *'
+  workflow_dispatch:
+    inputs:
+      max_chunks:
+        description: 'max chunks per sweep'
+        required: false
+        default: '96'
+
+concurrency:
+  # 组名要**专属**：本仓库的其它战区工作流（另一会话的 grp14 等）也用
+  # 'sweep-grp05' 这个组名时，会互相排队 —— 2026-12-19 10:25 实测：
+  # 我们的 run 排队 45 分钟没启动（jobs=0），链条整个停摆。
+  group: sweep-grp05-z05
+  # 关掉 cancel-in-progress：续跑派发的下一轮会等本轮跑完，
+  # 否则旧 run 尾部被取消，状态显示 cancelled 容易被误判成失败。
+  cancel-in-progress: false
+
+env:
+  P2M_GRP: grp05
+  P2M_PART: part_3
+  P2M_GRPBASE: '52160000'
+  P2M_IDS_FILE: all_grp05_ids.json
+  P2M_PLAN_FILE: chunk_plan_grp05.json
+  P2M_LINKS_FILE: grp05_open_links.json
+  P2M_CLAIMS_FILE: local_claims_grp05.json
+  P2M_ZONE_COUNT: '2000'
+  P2M_BLOCK_INDEX: block_index_grp05.json
+  P2M_BUSY_WORKFLOW: sweep-grp05.yml
+  P2M_PARENT_TID: bb403646-228d-5a3c-9c0c-6a37a77cc3c4
+  # 认领表保留 30 分钟：chunk job 实测 100-200s，30 分钟足够覆盖；
+  # 原来 5400s（90 分钟）会让「整轮崩溃」留下的幽灵认领把池子堵住 90 分钟
+  # （2026-12-19 10:30 实测：96 个 chunk 被堵，只剩 1 个能派）。
+  P2M_CLAIM_TTL: '1800'
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      matrix: ${{ steps.s.outputs.matrix }}
+    steps:
+      # 自己 clone 而不是用 actions/checkout：checkout 偶尔会瞬时失败
+      # （2026-12-19 20:00 连续两轮在 checkout 步骤挂掉，直接把自续跑链打断）。
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy
+
+      - id: s
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAX_CHUNKS: ${{ inputs.max_chunks }}
+          # 同轮内 sweep 与 dispatch 共用一份 chunk 状态表（省掉一遍 2000 次查询）
+          P2M_STATUS_FILE: state/chunk_status_grp05.json
+          # grp05 目前没有别的会话在证（没有平行节点），区间标题检索每轮 ~191s 可省
+          P2M_SKIP_INDEX_REFRESH: '1'
+        run: |
+          python p2m_sweep.py --sketch-only --parent-tid bb403646-228d-5a3c-9c0c-6a37a77cc3c4
+          # 池子要盖过 sweep 阶段的空转：实测每轮只派 44-56 个，
+          # 池子在下一轮 sweep 跑完前就见底，有 ~4-6 分钟空转（占空比 ~50%）。
+          # 一次派 96 个 → 池子可跑 96/14×102s ≈ 583s，覆盖 sweep（~250s）。
+          python p2m_dispatch.py --cap 96 --max "${MAX_CHUNKS:-96}" --github-output
+
+      - name: Parent reduction
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          # 不加 --force：父归约只在 80 个 link 全部 Proved、且区间连续覆盖父区间时
+          # 才提交（脚本自己有护栏）。带 --force 会在还有 link 没证时提交，
+          # 平台可能按「分解结构」判 SKETCH_ACCEPTED 把父节点标成 Proved ——
+          # 那等于提前收口（父 Proved = 战区收官），不是我们要的真收口。
+          python p2m_parent_proof.py --parents-file parent_tids_grp05.json --links-file grp05_link_nodes.json --submit || true
+
+      - name: Commit refreshed registry
+        run: |
+          git config user.name  'prove2me-bot'
+          git config user.email 'bot@prove2me.local'
+          git add all_grp05_ids.json chunk_plan_grp05.json grp05_open_links.json plan_run.json local_claims_grp05.json block_index_grp05.json proved_cache_grp05.json || true
+          git diff --staged --quiet || (git commit -m 'sweep: refresh grp05 chunk registry' && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
+
+  chunk:
+    needs: sweep
+    if: ${{ needs.sweep.outputs.matrix != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
+    steps:
+      # 同 sweep/rechain：checkout 瞬时失败会一次性打掉一整轮 chunk，
+      # 自己 clone 并重试，代价只是多几秒。
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 15s"
+            sleep 15
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy
+
+      - name: Close chunk ${{ matrix.key }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_TID: ${{ matrix.tid }}
+          P2M_B0: ${{ matrix.b0 }}
+          P2M_PLAN: chunk_plan_grp05.json
+          P2M_NOWAIT: '1'
+          # 平台裁决时延中位 187s（最快 24s），等满 90s 纯属浪费 runner：
+          # 30s 足够抓到「秒失败」（CE 之类），其余交给平台异步裁决。
+          P2M_WAIT_SEC: '30'
+          P2M_GUARD_LINKS: grp05_open_links.json
+          P2M_BLOCK_INDEX: block_index_grp05.json
+        run: |
+          python p2m_chunk_pipeline_fast.py "${{ matrix.key }}"
+
+      - name: Upload state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-${{ matrix.key }}
+          path: state/
+          if-no-files-found: ignore
+
+  # 自续跑：GitHub 的 cron 在本仓库从未触发过（事件数 0），
+  # 改由上一轮结束后自行派发下一轮，形成闭环。
+  # 只有「仍有未证 chunk」才续跑；战区清空后自然停止。
+  rechain:
+    # 只等 sweep，不等 chunk：轮次重叠，chunk job 池子连续不空转。
+    # CI 的 chunk job 中位只要 202 秒，真正的开销是 sweep（区块索引刷新 + link 扫描）；
+    # 下一轮提前派发，吞吐由 chunk 并发数决定，而不是被轮次间隔卡住。
+    needs: [sweep]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      # 同 sweep 步骤：checkout 要能重试，否则一次瞬时失败就断链
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy
+
+      - name: Chain next round
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          P2M_WORKFLOW: sweep-grp05.yml
+          P2M_MAX_CHUNKS: '96'
+        run: |
+          python p2m_rechain.py || true
