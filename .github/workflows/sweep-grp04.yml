@@ -31,8 +31,10 @@ env:
   P2M_BLOCK_INDEX: block_index_grp04.json
   P2M_BUSY_WORKFLOW: sweep-grp04.yml
   P2M_PARENT_TID: 462d350d-abb0-53fa-aa27-3ddf5789cc66
-  # 认领表保留 3 小时：轮次加快后仓库提交可能撞车，认领过期会重复派工。
-  P2M_CLAIM_TTL: '5400'
+  # 认领表保留 30 分钟：chunk job 实测 100-200s，30 分钟足够覆盖；
+  # 原来 5400s（90 分钟）会让「整轮崩溃」留下的幽灵认领把池子堵住 90 分钟
+  # （2026-12-19 10:30 实测：96 个 chunk 被堵，只剩 1 个能派）。
+  P2M_CLAIM_TTL: '1800'
 
 jobs:
   sweep:
