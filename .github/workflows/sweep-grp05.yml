@@ -113,7 +113,9 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      max-parallel: 14
+      # 2026-12-19: 用户停掉 grp14 的全部 CI 任务，把它的 14 并发让给 grp05。
+      # 目前仓库里只有 grp05 一条活跃链，直接顶满账号级 20 job 上限。
+      max-parallel: 20
       matrix:
         include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
     steps:
