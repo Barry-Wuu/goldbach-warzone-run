@@ -9,14 +9,15 @@
 | p2m_tpl_c0028.lean | 453305 | OK | 5 | 2 |
 | p2m_tpl_ext2.lean | 455404 | OK | 5 | 2 |
 | p2m_tpl_ext3.lean | 455858 | OK | 5 | 2 |
+| p2m_tpl_ext4.lean | 468763 | OK | 5 | 2 |
 | Def_GoldbachSieve.lean | 753 | OK | 3 | 1 |
 
 ## 命中汇总
 
 | 类别 | 次数 | 首个例子 |
 | --- | ---: | --- |
-| forbidden_token | 4 | p2m_tpl_c0028.lean:11 `set_option` |
-| import_not_allowed | 3 | p2m_tpl_c0028.lean:5 `Definitions.Def_GoldbachSieve` | 需在对方仓库本地重建该定义，或改写命题
+| forbidden_token | 5 | p2m_tpl_c0028.lean:11 `set_option` |
+| import_not_allowed | 4 | p2m_tpl_c0028.lean:5 `Definitions.Def_GoldbachSieve` | 需在对方仓库本地重建该定义，或改写命题
 
 ## 逐条明细
 
@@ -31,6 +32,11 @@
 - 第 5 行：import_not_allowed `Definitions.Def_GoldbachSieve` 需在对方仓库本地重建该定义，或改写命题
 
 ### p2m_tpl_ext3.lean
+
+- 第 11 行：forbidden_token `set_option`
+- 第 5 行：import_not_allowed `Definitions.Def_GoldbachSieve` 需在对方仓库本地重建该定义，或改写命题
+
+### p2m_tpl_ext4.lean
 
 - 第 11 行：forbidden_token `set_option`
 - 第 5 行：import_not_allowed `Definitions.Def_GoldbachSieve` 需在对方仓库本地重建该定义，或改写命题
