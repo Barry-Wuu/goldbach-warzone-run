@@ -8,7 +8,7 @@ on:
       max_chunks:
         description: 'max chunks per sweep'
         required: false
-        default: '56'
+        default: '96'
 
 concurrency:
   group: sweep-grp04
@@ -79,7 +79,10 @@ jobs:
           P2M_SKIP_INDEX_REFRESH: '1'
         run: |
           python p2m_sweep.py --sketch-only --parent-tid 462d350d-abb0-53fa-aa27-3ddf5789cc66
-          python p2m_dispatch.py --cap 56 --max "${MAX_CHUNKS:-56}" --github-output
+          # 池子要盖过 sweep 阶段的空转：实测每轮只派 44-56 个，
+          # 池子在下一轮 sweep 跑完前就见底，有 ~4-6 分钟空转（占空比 ~50%）。
+          # 一次派 96 个 → 池子可跑 96/14×102s ≈ 583s，覆盖 sweep（~250s）。
+          python p2m_dispatch.py --cap 96 --max "${MAX_CHUNKS:-96}" --github-output
 
       - name: Parent reduction
         env:
@@ -201,6 +204,6 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           P2M_WORKFLOW: sweep-grp04.yml
-          P2M_MAX_CHUNKS: '56'
+          P2M_MAX_CHUNKS: '96'
         run: |
           python p2m_rechain.py || true
