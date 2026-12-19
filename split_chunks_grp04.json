@@ -1,0 +1,87 @@
+{
+ "1104": {
+  "b0": 52142060,
+  "halves": [
+   {
+    "b0": 52142060,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k1104b_h1",
+    "nb": 10,
+    "tid": "f02affcc-1658-5a53-abe1-35ae6f1f9e20"
+   },
+   {
+    "b0": 52142070,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k1104b_h2",
+    "nb": 10,
+    "tid": "e8d4c623-35b7-503e-ba1e-3b0c8795e673"
+   }
+  ]
+ },
+ "473": {
+  "b0": 52129440,
+  "halves": [
+   {
+    "b0": 52129440,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k0473b_h1",
+    "nb": 10,
+    "tid": "86ae44cf-1cea-5bb8-b8c0-faaf212d8dd6"
+   },
+   {
+    "b0": 52129450,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k0473b_h2",
+    "nb": 10,
+    "tid": "fb6cdb54-787e-5197-8246-3e653e035411"
+   }
+  ]
+ },
+ "683": {
+  "b0": 52133640,
+  "halves": [
+   {
+    "b0": 52133640,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k0683b_h1",
+    "nb": 10,
+    "tid": "9b11b9cf-d908-52a7-a5ae-d111cb5e0121"
+   },
+   {
+    "b0": 52133650,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k0683b_h2",
+    "nb": 10,
+    "tid": "77b4176d-b76f-5e2b-899b-61ad70696a70"
+   }
+  ]
+ },
+ "853": {
+  "b0": 52137040,
+  "halves": [
+   {
+    "b0": 52137040,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k0853b_h1",
+    "nb": 10,
+    "tid": "cf416df7-e96a-56dc-92ef-1800b865648b"
+   },
+   {
+    "b0": 52137050,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k0853b_h2",
+    "nb": 10,
+    "tid": "81765886-d13f-553d-9a0a-e13708cd30f1"
+   }
+  ]
+ },
+ "932": {
+  "b0": 52138620,
+  "halves": [
+   {
+    "b0": 52138620,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k0932b_h1",
+    "nb": 10,
+    "tid": "2b0c0847-dc4c-5a98-b997-5a0fa249b3fb"
+   },
+   {
+    "b0": 52138630,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp04_k0932b_h2",
+    "nb": 10,
+    "tid": "574cd390-daec-5685-b65a-fcceb54d2a7f"
+   }
+  ]
+ }
+}
