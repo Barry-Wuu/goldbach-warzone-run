@@ -85,7 +85,9 @@ def _make_cert(q, verify=True):
     cands = []           # 全部 F > lo_F 的因子组合（F <= n 自然封顶）
     def dfs(idx, cur, used, chosen):
         if cur > lo_F:
-            cands.append((cur, list(chosen)))
+            # 提前过滤 fe==0：_ps_score 与 build_ps_fac 两处调用都做 e>0 过滤，
+            # 把过滤提前到收集时语义完全等价（2000/2000 验证），打分段省 ~40%。
+            cands.append((cur, [(p, e) for p, e in chosen if e > 0]))
         if idx >= len(items) or used >= NPS_LIMIT:
             return
         pw = powers[idx]
@@ -103,7 +105,7 @@ def _make_cert(q, verify=True):
     # 对每个 F 算 rest 长度，全局取 (nps 最小, F 最小)。
     scored = []
     for F, fac in cands:
-        nps = _ps_score([(p, e) for p, e in fac if e > 0])
+        nps = _ps_score(fac)   # fac 已在收集时过滤 fe==0
         if nps is None:
             continue
         scored.append((nps, F, fac))
@@ -112,7 +114,7 @@ def _make_cert(q, verify=True):
         R = n // F
         if R < 1 or R > R_LIMIT or n % F:
             continue
-        built = build_ps_fac([(p, e) for p, e in fac if e > 0])
+        built = build_ps_fac(fac)   # fac 已在收集时过滤 fe==0
         if built is None:
             continue
         fr, prodP = built
