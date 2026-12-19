@@ -15,5 +15,22 @@
     "tid": "554ce3a4-f4cf-5faf-80fb-3952a57c1786"
    }
   ]
+ },
+ "82": {
+  "b0": 52161620,
+  "halves": [
+   {
+    "b0": 52161620,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp05_82b_h1",
+    "nb": 10,
+    "tid": "70b69130-0820-5275-87cf-f8589ffff1c2"
+   },
+   {
+    "b0": 52161630,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp05_82b_h2",
+    "nb": 10,
+    "tid": "baca2249-0d91-5c4c-942c-55ad415140e2"
+   }
+  ]
  }
 }
