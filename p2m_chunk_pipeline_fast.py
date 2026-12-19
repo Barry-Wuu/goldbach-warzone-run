@@ -45,6 +45,9 @@ EMIT = os.environ.get('P2M_EMIT', 'emit_cover20_tight_ext2.py')
 # 当 ext2 在某个块上留下覆盖洞（q-1 含 > 1.35e9 的素因子）时自动回退
 WIDE_FOK = '1773504768'
 WIDE_EMIT = 'emit_cover20_tight_ext3.py'
+# ext4：素数池 77383#、fOK 上限 5988285455（= 77384^2 - 1）
+# PR 字面量比 ext2 大 12.7 KB，**20 块装不下 1 MB**，所以 ext4 只用于
+# 拆成 10 块（nb=10）的节点，由 plan 里的 nb/fok/emit 指定。
 
 
 def log(msg):
@@ -93,11 +96,18 @@ def block_job(B):
 
 
 def main():
-    global BASE_BOUND
+    global BASE_BOUND, NB, EXT_FOK, EMIT
     plan = json.load(open(PLAN, encoding='utf-8'))
     info = plan.get(KEY, {})
     tid = os.environ.get('P2M_TID') or info.get('tid')
     B0 = int(os.environ.get('P2M_B0') or info.get('b0'))
+    # 半块任务（拆成 10 块的节点）在 plan 里带 nb/fok/emit：
+    #   nb=10  -> 这个节点只覆盖 10 个块
+    #   fok    -> 证书的 fOK 上限（宽池用 5988285455）
+    #   emit   -> 打包脚本（ext4）
+    NB = int(info.get('nb') or os.environ.get('P2M_NB') or 20)
+    EXT_FOK = str(info.get('fok') or EXT_FOK)
+    EMIT = str(info.get('emit') or EMIT)
     if not tid or not B0:
         raise RuntimeError('no tid/b0 for %s (plan=%s)' % (KEY, info))
     # 整 chunk 共用一份基准素数表（取最后一块的界，是前面各块的超集）
@@ -135,7 +145,8 @@ def main():
                         log(msg)
                 break
             except RuntimeError as e:
-                if 'no restorable q' not in str(e) or attempt == 1:
+                # ext4（宽池）已经是最宽的一档，再退回 ext3 会更窄 —— 直接报错
+                if 'no restorable q' not in str(e) or attempt == 1 or 'ext4' in EMIT:
                     raise
                 log('出现覆盖洞：放宽 fr 上限到 %s 并切 ext3 模板重跑' % WIDE_FOK)
                 EXT_FOK = WIDE_FOK
@@ -175,11 +186,11 @@ def main():
         st.pop('resubmit', None)
         save_st(st)
 
-    expl = ('Direct certificate for 20 consecutive blocks %d-%d: a minimum '
+    expl = ('Direct certificate for %d consecutive blocks %d-%d: a minimum '
             'covering set of Pocklington-certified primes q (complete divisor '
             'search, R<2^23, f<2^15), packed in a compact 39+19 bit layout and '
-            'replayed by twenty decide +kernel segments; solution follows by '
-            'RSFrame.block_of_cov.' % (B0, B0 + NB - 1))
+            'replayed by %d decide +kernel segments; solution follows by '
+            'RSFrame.block_of_cov.' % (NB, B0, B0 + NB - 1, NB))
     MAX_TRY = 3
     try_no = st.get('try', 0)
     # NOWAIT 模式：只短轮询一小会，拿到早期错误就处理；否则直接退出，
