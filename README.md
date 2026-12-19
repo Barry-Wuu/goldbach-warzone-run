@@ -912,13 +912,12 @@ link 归约 sketch 由 sweep 与本地双线自动补：某 link 的 25 个 chun
 证书的「余因子」`fr = F / prodP(ps)` 必须 `<= fOK` 上限，而 `fOK` 上限 = `(POOL_MAX+1)^2 - 1`，
 `POOL_MAX` 又被**池字面量的体积**卡住：素数池每扩一档，PR 字面量就涨几千 hex 字符。
 
-grp04 实测（CI 里 `no restorable q for hole`，5 个 chunk 卡死，各拖住一个 link）：
+grp04 的 20 块 chunk 有两类洞（CI 里报 `no restorable q for hole %d (block %d)`）：
 
-| chunk | 洞所在块 | n | 需要的 fr | 需要的 POOL |
-|---|---|---|---|---|
-| k0473b | 52129453 | 52129453804156 | >= 1995614953 | >= 44672 |
-| k1104b | 52142076 | 52142076981208 | >= 2341359541 | >= 48387 |
-| k0683b | 52133641 | 52133641150358 | >= 5988242723 | >= 77383 |
+| chunk | 洞所在块 | n | 需要的 fr | 需要的 POOL | 怎么补上的 |
+|---|---|---|---|---|---|
+| k0473b / k0683b / k0853b / k0932b / k1104b | 52129453 等 | 5.21e13 | 1.99e9 ~ 5.99e9 | 44k ~ 77k | 流水线自带 **ext3 回退**（POOL 42112#、fOK 1.77e9）就够 |
+| k1594b | 52151876 | 52151876748676 | >= 2045813461 | >= 45232 | ext3 不够 -> **拆成 10 块半节点 + ext4** |
 
 宽池模板 `p2m_tpl_ext4.lean`（POOL 77383#、fOK 5988285455、多一级 278! 阶乘层）能补上，
 但它的 PR 字面量比 ext2 大 **12.7 KB**，20 块一个文件已经贴着 1 MB 上限（1,048,576 B）——
@@ -927,13 +926,15 @@ grp04 实测（CI 里 `no restorable q for hole`，5 个 chunk 卡死，各拖�
 解法（比「硬塞体积」省事得多）：**把出洞的 20 块 chunk 拆成两个 10 块子节点**。
 文件体积减半 -> 10 块 + 宽池 ≈ 555 KB，余量 ~490 KB，洞随之消失；
 而且以后池子还能再往宽走（PR 字面量还有余量）。
+实测 k0473b 的两个半节点在平台上直接 ACCEPTED（ext4 模板通过 Lean 内核校验）。
 
 - `p2m_mk_tpl_ext4.py` —— 由 ext3 模板生成 ext4（改 PR 字面量 / PR_ok 范围 /
   `prime_of_coprime_PR` 界 / fOK 上限 / fpool 加 278! 层 / fOK_prime 多一个分支）。
 - `emit_cover20_tight_ext4.py` —— 块数由 `P2M_NB` 决定（默认 20），模板由 `P2M_TPL` 决定。
 - `p2m_grp04_split.py` —— 建两个半节点并登记 `split_chunks_grp04.json`。
 - 流水线：`chunk_plan_grp04.json` 里带 `nb`（块数）/ `fok`（fOK 上限）/ `emit`（打包脚本），
-  `p2m_chunk_pipeline_fast.py` 按 plan 取值；`p2m_dispatch.py` 把半节点派进矩阵。
+  `p2m_chunk_pipeline_fast.py` 按 plan 取值（并把 `P2M_NB` 传给打包脚本）；
+  `p2m_dispatch.py` 把半节点派进矩阵。
 - link 归约：`p2m_sweep.py` 的 `expand_split()` 把被拆的 chunk 换成两个半节点分支，
   link 的 `by_cases` 链从 25 个分支变成 26 个。
 
@@ -944,6 +945,6 @@ grp04 实测（CI 里 `no restorable q for hole`，5 个 chunk 卡死，各拖�
    ext2->ext3 补的是 `205! / 42436`，ext4 再补 `278! / 77841`。
 2. `verify_sol.py` 会从 solution 源码自动探测 fOK 参数（`Nat.ble f N` / `allg PR 1 N 20` /
    `cond (Nat.blt f N) (Nat.factorial K) PR`），ext4 不用改代码即可正确校验。
-3. 平台检索对长串分词会失效：查半节点要用名字的**后两段**（`k0473b_h1`）再按全名比对。
+3. 平台检索对长串分词会失效：查半节点要用名字的**后两段**（`k1594b_h1`）再按全名比对。
 4. 半块节点的 chunk 名带 `_h1/_h2`，不匹配 `_k(\d+[a-z]?)$` 的正则，
    所以常规 chunk 扫描不会误把它们当普通 chunk 派工。
