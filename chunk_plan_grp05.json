@@ -85,8 +85,8 @@
  },
  "grp05_k0014b_h1": {
   "b0": 52160260,
-  "emit": "emit_cover20_tight_ext4.py",
-  "fok": "5988285455",
+  "emit": "emit_cover20_tight_ext5.py",
+  "fok": "13003297023",
   "link": "s01",
   "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp05_14b_h1",
   "nb": 10,
@@ -3607,8 +3607,8 @@
  },
  "grp05_k0592b_h1": {
   "b0": 52171820,
-  "emit": "emit_cover20_tight_ext4.py",
-  "fok": "5988285455",
+  "emit": "emit_cover20_tight_ext5.py",
+  "fok": "13003297023",
   "link": "s24",
   "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp05_k0592b_h1",
   "nb": 10,
