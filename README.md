@@ -981,3 +981,27 @@ grp04 的 20 块 chunk 有两类洞（CI 里报 `no restorable q for hole %d (bl
 5. **父归约按 `len(links)` 均分父区间** -> 分解树上少几个 link 时切分点对不上 ->
    `omega` 证不出界 -> 父归约连着 CE。改成：用 **link 自己的 hlo/hhi** 切分 +
    「link 区间必须连续覆盖父区间」的护栏（树上不全时用 links 文件兜底）。
+
+### grp05 战区（part_3, base 52160000）——怎么开一个新战区
+
+grp04 收官后接着开 grp05：父节点
+`Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp05`
+（`bb403646-228d-5a3c-9c0c-6a37a77cc3c4`）已存在，区间 b ∈ [52160000, 52200000)
+= 块 52160000-52199999（40,000 块），但分解树是空的 —— 和 grp04 当初一样是全新战区。
+
+开区四步（照抄 grp04 验证过的流程）：
+
+1. **建节点**：`p2m_grp05_prep.py`
+   - 80 个 link（s01..s80，每个 500 块）+ 2000 个 chunk（k0001..k2000，每个 20 块）
+   - **平台全层 plain 名字都被预留**（提交报 "already exists"），所以自动改用 b 变体
+     （`_s01b` / `_k0001b`）—— 和 grp04 一模一样的情况
+   - 命题 / 自然语言与 grp04 **逐字一致**（只换区间数字），别自己发挥：
+     平台的判真口径是区块范围，命题文字一改就没法复用
+   - 产出：`all_grp05_ids.json` / `chunk_plan_grp05.json` / `grp05_all_links.json` /
+     `grp05_open_links.json` / `grp05_link_nodes.json` / `parent_tids_grp05.json`
+2. **CI**：`.github/workflows/sweep-grp05.yml` = grp04 那份换参数。
+   三个必须改的：**concurrency group 要专属**（`sweep-grp05-z05`）、
+   **认领 TTL 1800**、**父归约不加 --force**（否则父节点会在 link 没证完时被
+   按「分解结构」判成 Proved，提前收口）。
+3. **覆盖洞**：沿用 grp04 的自动拆半（`p2m_zone_split.py` + ext4 宽池）。
+4. **收官判据**：父节点 Proved 即战区收官，CI 的 rechain 会自停。
