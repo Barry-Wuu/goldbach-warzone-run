@@ -289,7 +289,8 @@ def main():
             json.dump(cur, open(PLAN, 'w'), indent=1, sort_keys=True)
         except Exception as e:
             log('plan write failed: %r' % repr(e)[:80])
-    todo.sort(key=lambda x: x['key'])
+    # 拆块任务优先派（它们卡着 link 的归约），再按 key 排序
+    todo.sort(key=lambda x: (0 if '_h' in x['key'] else 1, x['key']))
     room = max(0, a.cap - len(inflight))
     todo = todo[:min(a.max, room)]
     log('todo=%d（在飞 %d，本轮额度 %d）' % (len(todo), len(inflight), room))
