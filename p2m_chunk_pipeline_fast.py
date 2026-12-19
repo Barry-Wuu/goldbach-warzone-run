@@ -179,13 +179,8 @@ def main():
         st['bytes'] = nb
         import hashlib
         st['md5'] = hashlib.md5(open(sol, 'rb').read()).hexdigest()
-        # 投递前自检：本地重放一遍，省下平台的验证额度
-        vr = subprocess.run([PY, os.path.join(WD, 'verify_sol.py'), sol], cwd=WD,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        vout = vr.stdout.decode('utf-8', 'replace')
-        if vr.returncode != 0:
-            raise RuntimeError('local replay check failed:\n' + vout[-2000:])
-        log('local replay check OK')
+        # 投递前不再本地重放自检（2026-12-19 用户决定）：直接交给平台 verify 裁决，
+        # 省掉每块一次 verify_sol 的 CPU 与可能的误杀（本地重放失败会整块不提交）。
         st['emit_secs'] = round(time.time() - t1)
         st['emit'] = EMIT
         st['fok'] = EXT_FOK
