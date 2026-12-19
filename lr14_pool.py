@@ -16,7 +16,7 @@ os.chdir(WD)
 from p2m_ci_api import g
 
 PLAN = os.environ.get('P2M_LR_PLAN', 'chunk_plan_grp14.json')
-N = int(os.environ.get('N', '6'))
+N = int(os.environ.get('N', '4'))  # 08:3x 实测：N=4 真实计算墙钟比 N=6 快约 30%（争抢减少）
 SCAN_WORKERS = int(os.environ.get('SCAN_WORKERS', '24'))
 SCAN_INTERVAL = int(os.environ.get('SCAN_INTERVAL', '90'))
 
