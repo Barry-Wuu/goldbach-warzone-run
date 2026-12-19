@@ -32,6 +32,13 @@ CLAIM_TTL = int(os.environ.get('P2M_CLAIM_TTL', '1800'))
 SPLIT = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_%s.json' % GRP))
 SPLIT_FOK = os.environ.get('P2M_SPLIT_FOK', '5988285455')
 SPLIT_EMIT = os.environ.get('P2M_SPLIT_EMIT', 'emit_cover20_tight_ext4.py')
+# 宽池映射（2026-12-19）：出洞的 20 块 chunk 走「宽池模板 + 平台 Definition 导入」。
+#   key = plan key（如 grp05_k1066b），value = {nb, fok, emit, import_fw}
+# 为什么需要 import_fw：ext4/ext5/ext6 的 PR 字面量比 ext2 大 13~16 KB，
+# 框架再内联 ~54 KB，20 块证明体会超平台 1 MB 上限；
+# 把框架发布成 Definition、证明体只留 import Definitions.Def_xxx + RSData 参数，
+# 省 50+ KB，20 块宽池才塞得进去（grp16 上已验收 ACCEPTED）。
+WIDE = os.path.join(WD, os.environ.get('P2M_WIDE_MAP', 'wide_map_%s.json' % GRP))
 
 
 def log(*a):
@@ -207,8 +214,15 @@ def main():
             n = int(k.rstrip('b'))
         except Exception:
             continue
-        cur['%s_k%s' % (GRP, k)] = {'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK,
-                                 'link': 's%02d' % ((n - 1) // 25 + 1)}
+        _key = '%s_k%s' % (GRP, k)
+        cur[_key] = {'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK,
+                     'link': 's%02d' % ((n - 1) // 25 + 1)}
+        _wm = wide_reg.get(_key) or {}
+        if _wm:
+            cur[_key].update({'nb': int(_wm.get('nb') or CHUNK),
+                              'fok': str(_wm.get('fok') or ''),
+                              'emit': _wm.get('emit') or '',
+                              'import_fw': _wm.get('import_fw') or ''})
     json.dump(cur, open(PLAN, 'w'), indent=1, sort_keys=True)
     log('plan refreshed: %d entries' % len(cur))
 
@@ -222,6 +236,13 @@ def main():
     if not split_reg:
         log('拆块登记为空或读不到：%s' % SPLIT)
     split_chunks = set(int(x) for x in split_reg.keys() if str(x).isdigit())
+    # 宽池映射
+    try:
+        wide_reg = json.load(open(WIDE, encoding='utf-8')) if os.path.exists(WIDE) else {}
+    except Exception:
+        wide_reg = {}
+    if wide_reg:
+        log('宽池映射 %d 个 chunk: %s' % (len(wide_reg), ', '.join(sorted(wide_reg))))
     # 区块级守卫：同区间的兄弟节点可能已 Proved（例如 grp20_v2_* 变体）。
     # 派发前先查区块索引，已证区块一律不派 —— 重复证明白占平台核验额度。
     # 区块级守卫：按**区间标题检索**建立的索引（p2m_block_search）。
@@ -259,11 +280,22 @@ def main():
             continue
         if ('%s_k%s' % (GRP, k)) in claimed:
             continue
-        if fails.get(tid, 0) >= MAX_TRY:
+        _key = '%s_k%s' % (GRP, k)
+        _wm = wide_reg.get(_key) or {}
+        # 宽池重试：之前用窄池失败的那几次不算数（失败原因已经变了）
+        if fails.get(tid, 0) >= MAX_TRY and not _wm:
             log('%s 已失败 %d 次，放弃' % (k, fails[tid]))
             continue
         n = int(k.rstrip('b'))
-        todo.append({'key': '%s_k%s' % (GRP, k), 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
+        _item = {'key': _key, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK}
+        if _wm:
+            _item.update({'nb': int(_wm.get('nb') or CHUNK),
+                          'fok': str(_wm.get('fok') or ''),
+                          'emit': _wm.get('emit') or '',
+                          'import_fw': _wm.get('import_fw') or ''})
+            log('%s 走宽池：%s fok=%s import=%s'
+                % (_key, _item['emit'], _item['fok'], _item['import_fw'] or '-'))
+        todo.append(_item)
 
     # ---- 拆块任务（10 块半节点）：出洞的 chunk 走这条路
     # 原来的 20 块节点在宽池下装不下（1 MB 上限），拆成两个 10 块节点后
@@ -298,13 +330,20 @@ def main():
                     continue
                 if key in claimed:
                     continue
-                if fails.get(htid, 0) >= MAX_TRY:
+                # 拆块条目可以自带 fok/emit/import_fw（按洞的量级选 ext4/ext5/ext6）；
+                # 自带覆盖的条目，旧失败次数不计数（失败原因已变）。
+                _own = bool(entry.get('fok') or entry.get('emit'))
+                if fails.get(htid, 0) >= MAX_TRY and not _own:
                     log('%s 已失败 %d 次，放弃' % (key, fails[htid]))
                     continue
+                _fok = str(entry.get('fok') or SPLIT_FOK)
+                _emit = str(entry.get('emit') or SPLIT_EMIT)
+                _imp = str(entry.get('import_fw') or '')
                 todo.append({'key': key, 'tid': htid, 'b0': hb0, 'nb': hnb,
-                             'fok': SPLIT_FOK, 'emit': SPLIT_EMIT})
-                cur[key] = {'tid': htid, 'b0': hb0, 'nb': hnb, 'fok': SPLIT_FOK,
-                            'emit': SPLIT_EMIT, 'link': entry.get('link', '')}
+                             'fok': _fok, 'emit': _emit, 'import_fw': _imp})
+                cur[key] = {'tid': htid, 'b0': hb0, 'nb': hnb, 'fok': _fok,
+                            'emit': _emit, 'import_fw': _imp,
+                            'link': entry.get('link', '')}
         # 拆块条目也要写进 plan（pipeline 从 plan 读 nb/fok/emit）
         try:
             json.dump(cur, open(PLAN, 'w'), indent=1, sort_keys=True)
