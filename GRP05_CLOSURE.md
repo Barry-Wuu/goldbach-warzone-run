@@ -18,22 +18,19 @@
 14 / 82 / 504 / 592 / 684 / 720 / 1066 / 1150），link 的 decomposition 换成半节点，
 半节点用 ext4/ext5 宽池模板证完。
 
-## 2. 已发布的框架定义（平台 Definition，可直接 import）
+## 2. 框架定义：只保留一份共享定义
 
-| 定义名 | definition_id | 素数池 | fOK 上限 | 用途 |
-|---|---|---|---|---|
-| RSFrame_grp14_lib_v2 | 7543e4aa-b500-5f9b-a0ba-fc6b03d99276 | 77383# | 5988283455 | ext4（grp05 半节点在用） |
-| RSFrame_grp05_lib_v1 | b72ec50a-1493-5e9a-8321-6efe42b4c121 | 81000# | 6561162000 | ext5 |
-| RSFrame_grp05_lib_v2 | be0b37ec-22d0-5d29-83cf-a95a48bfad9d | 124200# | 15425888400 | ext6（池最大的一档，修好 PR 字面量后发布） |
+平台侧现在只有**一份** RSFrame 框架定义，所有战区共用（详见 SHARED_FRAMEWORK.md）：
 
-用法（证明体只留参数，框架整份从平台 import）：
+| 定义名 | definition_id | 素数池 | fOK 上限 |
+|---|---|---|---|
+| RSFrame_lib | bf8ab1f1-0159-59b0-a621-bf696b9b2f3b | 124200# | 15425888400 |
 
-    import Definitions.Def_RSFrame_grp14_lib_v2
-
-证明体里只放 namespace RSData 的证书数据 + theorem solution，
-省掉 50+ KB 框架 —— 这是「20 块宽池」能塞进平台 1 MB 上限的关键。
-grp16 测试节点 ce6544df-dd17-5427-b94a-85308b2c89a2（20 块 + ext4 + import）
-已 ACCEPTED/Proved。
+证明体默认 import Definitions.Def_RSFrame_lib，只留 RSData 参数。
+定义不进证明体的 1 MB 预算，所以「最宽的一档」对所有战区都是最优解：
+20 块宽池在内联框架下超限 6 590 B，import 后是 1 001 388 B（合规）。
+此前按 grp 发布的 RSFrame_grp14_lib_v2 / RSFrame_grp05_lib_v1 / RSFrame_grp05_lib_v2
+已被取代，不再新增引用。
 
 ## 3. 这一轮修掉的三个真 bug
 
@@ -75,7 +72,8 @@ p2m_block_cover_fast.py 里 import p2m_gen_fast as p2m_gen，
    再决定是升级档位（ext4 -> ext5 -> ext6）还是拆成 10 块半节点。
 2. 档位与池必须同步：换更大的素数池就要加一级阶乘层（阈值 > POOL_MAX），
    否则会出现 gcd 盲区（具体是 278!/284!/337!/352! 这些层）。
-3. 20 块宽池的证明体必须走「定义导入」：框架 54 KB 不内联才塞得进 1 MB。
+3. 20 块宽池的证明体必须走「定义导入」：框架 50+ KB 不内联才塞得进 1 MB。
+   统一 import 共享定义 RSFrame_lib，不要再按 grp 各发一份。
 4. 收官判据仍是**父节点 Proved**；p2m_rechain.py 里已有父节点 Proved 就停的护栏。
 
 ## 6. grp14
