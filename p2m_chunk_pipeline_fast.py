@@ -74,6 +74,7 @@ BASE_BOUND = 0
 def run(script, arg):
     env = dict(os.environ)
     env['P2M_EXT_FOK'] = EXT_FOK
+    env['P2M_NB'] = str(NB)
     if BASE_BOUND:
         env['P2M_BASE_BOUND'] = str(BASE_BOUND)
     r = subprocess.run([PY, os.path.join(WD, script), str(arg)], cwd=WD, env=env,
