@@ -873,35 +873,27 @@ link 归约 sketch 由 sweep 与本地双线自动补：某 link 的 25 个 chun
 另外仓库里还多出第三方的提交者 `Barry-Wuu@users.noreply.github.com`，
 他们做的是**绕开 GitHub 20 job 上限**的方案：
 
-- `KAGGLE_CLOUD_COMPUTE.md` + `kaggle_worker_grp14.ipynb`：用 **Kaggle 免费 4 核 CPU notebook**（CPU 无周配额、单会话 12h、
+- `KAGGLE_CLOUD_COMPUTE.md` + `kaggle_worker_grp05.ipynb`：用 **Kaggle 免费 4 核 CPU notebook**（CPU 无周配额、单会话 12h、
   可后台 `Save & Run All`）跑证书计算，绕开仓库并发上限；分片 + 平台状态 + 区块守卫三重去重。
-- 我们照着做了 grp04 版：`kaggle_worker_grp04.ipynb` —— 同样的持续池，但**只吃中间段**
-  （`KAGGLE_FROM=1501` / `KAGGLE_TO=1800`），把队头让给 CI、队尾让给本地顶班，
-  三方靠平台状态去重（Proved 即跳过）。
+  （2026-12-19 起 kaggle 算力**全部转投 grp05**：grp14 的 CI 任务已停掉，kaggle worker 也一并改指 grp05。）
 
 用法（需要 Kaggle 账号 + 手机验证 + 一个名为 `P2M_API_KEY` 的 secret）：
 上传 notebook → Settings 里 Internet=On、Accelerator=None → `Save & Run All`；
-多开几份就改 `KAGGLE_SHARD`（0/1/2/3）+ `KAGGLE_NSHARD=4`，每个实例 +4 核。
+多开几份就改 `KAGGLE_SHARD`（0..4）+ `KAGGLE_NSHARD=5`，每个实例 +4 核。
 已 Proved chunk 由平台状态自动跳过，重跑无副作用。
 
-### Kaggle 开满会话（2026-12-19）——每会话 4 核，可同时开多个
+### Kaggle 开满会话（2026-12-19）——每会话 4 核，实测上限 5 会话
 
-- **每 CPU 会话 = 4 核 / 30GB，无每周配额，单会话 12h，可多会话并行**（`Accelerator=None` 不占 GPU 配额）。官方未公布 CPU 会话并发上限，社区实测可同时跑多个。
-- `kaggle_fleet/grp14_worker_shard{0..5}of6.ipynb` —— 6 份预置分片 notebook，逐个 `Save & Run All` 即开满 **24 核**。
-- `KAGGLE_FLEET_PLAN.md` —— 实测基准（单块 7s CPU、本地 94 chunk/h）+ 完成时间估算：
-  开满 6 会话（24 核）剩 ~1460 chunk **约 3h 交完**（平台全部 ACCEPTED 另排队 1–3h）。
-- 用 `NS=N` 跑生成脚本可派生任意份数。后续 agent/用户：Kaggle 验证手机号 → 建 secret
-  `P2M_API_KEY` → 6 份导入 → Internet=On/Accelerator=None → 依次 `Save & Run All`。
+- **每 CPU 会话 = 4 核 / 30GB，无每周配额，单会话 12h**（`Accelerator=None` 不占 GPU 配额）。
+- **实测硬上限 5 个 batch CPU 会话**（推第 6 个报 `Maximum batch CPU session count of 5 reached`），
+  即 5×4 = **20 核开满**。
+- `kaggle_fleet/grp05_worker_shard{0..4}of5.ipynb` —— 5 份预置分片 notebook，逐个 `Save & Run All` 即开满 20 核。
+- `KAGGLE_FLEET_PLAN.md` —— 实测基准（单块 7s CPU、单 chunk ~140s CPU）+ grp05 剩余量与估算。
+- 后续 agent/用户：Kaggle 验证手机号 → 建 secret `P2M_API_KEY` → 5 份导入 → Internet=On/Accelerator=None → 依次 `Save & Run All`。
 
-### 稳定 20 核守护（2026-12-19 08:05 CST）
+### 稳定 20 核守护
 
-用户明确诉求：**Kaggle 20 核（5 会话 × 4 核）稳定在线**。实测发现并修正两个问题：
-
-1. **分片洞**：已推的 5 个 worker 用 `NSHARD=6` 却只推了 shard 0–4，shard 5 的 1/6
-   chunk 无 Kaggle 会话负责（靠本地池兜底）。本地补位目录已改为 `NSHARD=5`，覆盖全部 2000。
-2. **硬上限**：5 会话满员时任何 push（含同名覆盖）都会被拒 → 不能热更新分片、不能中断在跑的会话。
-
-`kaggle_fleet_guard.py` —— 每 90s 检查 5 会话状态（带 API key：抽样确认 Proved 占比），
+`kaggle_fleet_guard.py` —— 每 90s 检查 5 会话状态（带 API key：抽样 `chunk_plan_grp05.json` 确认 Proved 占比），
 任何掉线（到点/失败/取消）立即用 `NSHARD=5` 的目录重推补位，始终维持 20 核；
 战区 Proved≥98% 连续两次后自动停。**云端会话不受本地休眠影响**，守护只管掉线补位。
 
