@@ -6,7 +6,7 @@ on:
       max_chunks:
         description: 'max chunks per sweep'
         required: false
-        default: '12'
+        default: '56'
 
 concurrency:
   group: sweep-grp14
@@ -51,7 +51,7 @@ jobs:
           MAX_CHUNKS: ${{ inputs.max_chunks }}
         run: |
           python p2m_sweep.py --sketch-only --parent-tid 2b3124bd-5ae0-5248-8e28-7e1de56202c7
-          python p2m_dispatch.py --cap 16 --max "${MAX_CHUNKS:-12}" --github-output
+          python p2m_dispatch.py --cap 56 --max "${MAX_CHUNKS:-56}" --github-output
 
       - name: Parent reduction
         env:
@@ -73,7 +73,8 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      max-parallel: 6
+      # 2026-12-19: 用户停掉 grp19 后把额度让给 grp14，提到与 grp04 同级（14 并发）吃满 job。
+      max-parallel: 14
       matrix:
         include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
     steps:

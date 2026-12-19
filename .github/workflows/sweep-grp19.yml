@@ -1,8 +1,8 @@
 name: sweep-grp19
 
 on:
-  schedule:
-    - cron: '*/7 * * * *'
+  # 2026-12-19: 用户明确只打 grp04/grp14。移除定时触发，避免 bot 每 7 分钟复活 grp19 抢占 20 job 上限。
+  # 保留 workflow_dispatch 供手动续跑；rechain 自续跑也已禁用（见下方 rechain job 的 if 条件）。
   workflow_dispatch:
     inputs:
       max_chunks:
@@ -112,7 +112,8 @@ jobs:
   # 只有「仍有未证 chunk」才续跑；战区清空后自然停止。
   rechain:
     needs: [sweep, chunk]
-    if: always()
+    # 2026-12-19: 禁用 grp19 自续跑，把 20 job 额度让给 grp04/grp14。
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
