@@ -1,15 +1,15 @@
-# Kaggle 云端算力接入 grp14（免费加 CPU 核）
+# Kaggle 云端算力接入 grp05（免费加 CPU 核）
 
 > 结论先行：**Kaggle 免费 CPU notebook 是本项目最合适的"加核"平台**。4 核 / 30GB RAM、
 > **CPU 无每周时长上限**、单会话 12h、可联网、可后台 `Save & Run All`、支持定时重跑。
 > 本项目脚本纯 Python 标准库 + numpy（Kaggle 预装），无需 GPU，直接可跑。
-> 配套 notebook：[`kaggle_worker_grp14.ipynb`](./kaggle_worker_grp14.ipynb)
+> 配套 notebook：[`kaggle_worker_grp05.ipynb`](./kaggle_worker_grp05.ipynb)
 
 ---
 
 ## 1. 为什么要找"能加 CPU 核"的平台
 
-grp14 有 **2000 个 chunk**，每个 chunk 要算 20 个块的 Pocklington 证书。
+grp05 有 **2004 个 chunk**，每个 chunk 要算 20 个块的 Pocklington 证书。
 实测单块证书约 26–50s（4 路并行），瓶颈在 `make_cert × 32000 个 q` 的 CPU 密集计算。
 
 上一轮调研过 factordb（分解服务）：q-1 命中率虽高，但本地 `factorint` 只要 2.4ms，
@@ -37,7 +37,7 @@ grp14 有 **2000 个 chunk**，每个 chunk 要算 20 个块的 Pocklington 证�
 
 1. **准备账号**：注册 Kaggle → Settings → **验证手机号**（否则 Settings 里没有 Internet 开关）。
 2. **建 secret**：Account → Create New Secret Token → 名称 `P2M_API_KEY`，值为 Prove2Me 的 API key。
-3. **建 notebook**：上传 `kaggle_worker_grp14.ipynb`（Code → New Notebook → 导入 ipynb）。
+3. **建 notebook**：上传 `kaggle_worker_grp05.ipynb`（Code → New Notebook → 导入 ipynb）。
 4. **设置**：右侧 Settings → Internet = **On**，Accelerator = **None**。
 5. **分片**（多实例时必做）：在 CONFIG 单元把 `KAGGLE_SHARD` 改成不同数字
    （如开 4 个实例：0/1/2/3，`KAGGLE_NSHARD=4`）。单实例保持默认 0/1 即可。
@@ -54,7 +54,7 @@ grp14 有 **2000 个 chunk**，每个 chunk 要算 20 个块的 Pocklington 证�
    稳定哈希保证重启后分片不变。
 2. **平台状态**：pipeline stage 0 查节点，`Proved` 直接 skip；等待验证期间每轮复查，
    中途被别人证完就标 `ACCEPTED (proved by another)` 退出——这条本地/CI/Kaggle 通用。
-3. **区块级守卫**：`P2M_GUARD_LINKS=grp14_open_links.json` + `P2M_BLOCK_INDEX=block_index_grp14.json`，
+3. **区块级守卫**：`P2M_GUARD_LINKS=grp05_open_links.json` + `P2M_BLOCK_INDEX=block_index_grp05.json`，
    同区块的平行变体（b 变体等）只要有一个 Proved 就跳过，省核验额度。
 4. **本进程内**：`_submitted` 集合避免对已提交节点重复投递（验证异步，不重复交）。
 
@@ -72,8 +72,10 @@ grp14 有 **2000 个 chunk**，每个 chunk 要算 20 个块的 Pocklington 证�
   prove2.me 决定（约 5 并发）。用户策略是"只管交"，所以这里不追求平台吞吐。
 - **网络**：Kaggle 访问 prove2.me 和 raw.githubusercontent.com 均可达（沙箱已验证 HTTP 200）。
 
-## 6. 沙箱侧状态（2026-12-19 07:2x CST）
+## 6. 当前状态（2026-12-19 13:4x CST）
 
-- 本地持续池 `lr14_pool.py` 已重启（任务 FC5m6J），6 worker + 24 并发扫描，日志 `/tmp/wz/lr14pool.out`。
-- 抽样估算当前约 **500/2000 Proved**，1538 个 Open 持续入队。
+- **kaggle 算力全部转投 grp05**：grp14 的 CI 任务（sweep-grp14.yml）已停掉，
+  kaggle worker 由 grp14/grp04 版统一改成 `kaggle_worker_grp05.ipynb` + `kaggle_fleet/grp05_worker_shard{0..4}of5.ipynb`。
+- 抽样 160 个 chunk：grp05 **约 29.4% Proved**（1415 个左右待证），grp14 已 96%。
+- CI 侧 `sweep-grp05.yml` 并发从 14 提到 20（账号级 job 上限），吃掉 grp14 让出的额度。
 - 本 notebook + 本文档已生成，推送仓库后供后续 agent/用户直接使用。
