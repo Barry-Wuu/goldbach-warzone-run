@@ -941,8 +941,27 @@ grp04 的 20 块 chunk 有两类洞（CI 里报 `no restorable q for hole %d (bl
 - link 归约：`p2m_sweep.py` 的 `expand_split()` 把被拆的 chunk 换成两个半节点分支，
   link 的 `by_cases` 链从 25 个分支变成 26 个。
 
-**坑**：
+**再深一档：半块还出洞就用 ext5（2026-12-19）**
 
+grp05 的两个 chunk（`k0014b`、`k0592b`）拆成 10 块 + ext4 后仍然报
+`no restorable q`——实测量化：
+
+| 半节点 | 洞所在块 | 需要的最小 fr | ext4 上限 |
+|---|---|---|---|
+| grp05_k0014b_h1 | 52160261 | **11979848767** | 5988283455（差一倍） |
+| grp05_k0592b_h1 | 52171821 | **11376323837** | 5988283455 |
+
+所以按 `p2m_mk_tpl_ext5.py`（与 ext4 同一套替换工序）再造一档：
+
+- **ext5**：`POOL_MAX = 114031`（素数）、`BOUND = 114032`、`fOK = 13003297023`（富余 8.5%），
+  阶乘层补 `337! / 114244`；PR 字面量再涨约 13 KB，10 块文件 **536 KB**，仍在 1 MB 内。
+- 入口 `emit_cover20_tight_ext5.py`（只是把 `P2M_TPL` 指到 ext5 后复用 ext4 的布局），
+  plan 里 `emit` / `fok` 改成 ext5 即可，块数仍 10（不需要拆成 5 块）。
+- 实测：两个半节点本地 emit 后提交，平台 **1 分钟内都判 Proved**（模板 fOK_prime 分支有效）。
+- `p2m_auto_split.py` 已内置升级路径：遇到 `_h1/_h2` 仍出洞的 key，不继续拆，
+  直接把该 plan 条目切到 ext5 并推送（`escalate_ext5`）。
+
+**坑**：
 1. 池扩一档，阶乘层必须跟着加一级（`fpool` 的最高阶乘层阈值要 **大于** POOL_MAX），
    否则落在 `[阶乘层阈值, POOL_MAX]` 的素数 fr 会「落进池里」-> `gcd(fr, PR) != 1` -> `fOK` 判 false。
    ext2->ext3 补的是 `205! / 42436`，ext4 再补 `278! / 77841`。
