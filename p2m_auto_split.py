@@ -13,9 +13,16 @@ chunk job 的 ext2 -> ext3 回退只能救回「fr <= 1.77e9」的洞；再宽�
 ----
   1) 扫最近若干个 CI run 的失败 chunk job 日志，找 'no restorable q for hole'
   2) 该 chunk 还没被拆、且节点仍是 Open -> 建两个半节点（submit-problem）
-  3) 轮询到半节点 tid，写进 split_chunks_grp04.json + chunk_plan_grp04.json
+  3) 轮询到半节点 tid，写进 split_chunks_<zone>.json + chunk_plan_<zone>.json
   4) 把这两个文件推上仓库（CI 下一轮就会派工证它们）
   5) link 归约由 p2m_sweep.py 的 expand_split() 自动从 25 分支变 26 分支
+
+命名坑（2026-12-19 踩过，代价是 k0082b 拆了却没登记、每轮白跑）
+----------------------------------------------------------------
+平台检索对长名分词后不匹配：名字 'grp05_k0082b_h1' 用 q='k0082b_h1' 查得到，
+但节点若实际叫 'grp05_82b_h1' 就查不到（检索按实际名字分词）。
+建节点、查 tid、写 plan 三处必须用**同一套名字**，否则永远查不到自己刚建的节点。
+本脚本把三处统一到 '%s_k%04db_h%d'，同时兼容历史遗留的 '%s_%db_h%d' 命名。
 
 用法: python auto_split.py [--loop 180]   # 默认常驻，每 3 分钟扫一轮
 """
@@ -30,31 +37,12 @@ PY_API_KEY = json.load(open('/workspace/prove2me_workspace/credentials.json'))['
 os.environ['P2M_API_KEY'] = PY_API_KEY
 sys.path.insert(0, WD)
 from p2m_ci_api import g, post
-import importlib.util
 
 ZONE = os.environ.get('P2M_ZONE', 'grp04')
 PREP = os.environ.get('P2M_PREP', 'p2m_grp04_prep')
 PLAN_NAME = os.environ.get('P2M_PLAN_NAME', 'chunk_plan_grp04.json')
 REG = os.path.join(WD, 'split_chunks_%s.json' % ZONE)
 PLAN = os.path.join(WD, PLAN_NAME)
-
-def half_prob(k, h):
-    nm = '%s%sb_h%d' % (PREFIX, k, h)
-    b0 = BASE + (k - 1) * CHUNK + (h - 1) * 10
-    link = 's%02d' % ((k - 1) // PREPM.NCHUNK + 1)
-    return {
-        'theorem_name': nm,
-        'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (%s chunk %d half %d of 2)'
-                         % (b0, b0 + 9, ZONE, k, h),
-        'formal_statement': PREPM.theorem_body(PREPM.short(nm), b0, b0 + 10),
-        'natural_language_statement': PREPM.natural_language(
-            b0, b0 + 10,
-            'one of the two contiguous 10-block halves of chunk %d of link %s' % (k, link),
-            PREPM.PREFIX + link),
-        'preamble': PREPM.PREAMBLE,
-        'source': PREPM.SOURCE,
-        'tags': PREPM.TAGS,
-    }
 
 
 def log(*a):
@@ -69,19 +57,48 @@ def load_prep(name):
     return m
 
 
+PREPM = load_prep(PREP)
+PREFIX = PREPM.PREFIX
+BASE = PREPM.BASE
+CHUNK = PREPM.CHUNK
+
+
+def half_names(kn):
+    """半节点的**平台实际名字**：规范名（补零、带 k）+ 历史遗留名。
+
+    建节点一律用规范名；查 tid 两种都查 —— 历史遗留名（grp05_82b_h1）是
+    早期脚本建的，检索时只能用它的原名才查得到。
+    """
+    return ['%sk%04db_h%d' % (PREFIX, kn, h) for h in (1, 2)],            ['%s%db_h%d' % (PREFIX, kn, h) for h in (1, 2)]
+
+
 def find_tid(name):
-    suffix = '_'.join(name.split('_')[-2:])
-    for off in (0, 100):
-        try:
-            r = g('/theorems?limit=100&view=compact&q=%s&offset=%d' % (suffix, off))
-        except Exception:
-            return None
-        for t in (r.get('theorems') or []):
-            if t.get('theorem_name') == name:
-                return t.get('theorem_id')
-        if len(r.get('theorems') or []) < 100:
-            break
+    """按名字找 tid。平台检索对长名分词后不匹配，所以多试几种查询串。"""
+    cands = ['_'.join(name.split('_')[-2:])]
+    tail = name.split(PREFIX)[-1].lstrip('_')
+    cands.append(tail)
+    cands.append(name)
+    for q in cands:
+        for off in (0, 100):
+            try:
+                r = g('/theorems?limit=100&view=compact&q=%s&offset=%d' % (q, off))
+            except Exception:
+                break
+            ths = r.get('theorems') or []
+            for t in ths:
+                if t.get('theorem_name') == name:
+                    return t.get('theorem_id')
+            if len(ths) < 100:
+                break
     return None
+
+
+def find_tid_any(names):
+    for nm in names:
+        tid = find_tid(nm)
+        if tid:
+            return nm, tid
+    return None, None
 
 
 def gh(path, method='GET', data=None):
@@ -107,10 +124,22 @@ def push(path, msg):
     return bool(ok)
 
 
-PREPM = load_prep(PREP)
-PREFIX = PREPM.PREFIX
-BASE = PREPM.BASE
-CHUNK = PREPM.CHUNK
+def half_prob(kn, h, nm):
+    b0 = BASE + (kn - 1) * CHUNK + (h - 1) * 10
+    link = 's%02d' % ((kn - 1) // PREPM.NCHUNK + 1)
+    return {
+        'theorem_name': nm,
+        'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (%s chunk %d half %d of 2)'
+                         % (b0, b0 + 9, ZONE, kn, h),
+        'formal_statement': PREPM.theorem_body(PREPM.short(nm), b0, b0 + 10),
+        'natural_language_statement': PREPM.natural_language(
+            b0, b0 + 10,
+            'one of the two contiguous 10-block halves of chunk %d of link %s' % (kn, link),
+            PREPM.PREFIX + link),
+        'preamble': PREPM.PREAMBLE,
+        'source': PREPM.SOURCE,
+        'tags': PREPM.TAGS,
+    }
 
 
 def failed_hole_chunks(max_runs=10):
@@ -138,6 +167,21 @@ def failed_hole_chunks(max_runs=10):
     return out
 
 
+def register(kn, halves, plan, reg):
+    """把两个半节点写进拆块登记 + plan（plan key 统一零填充）。"""
+    b0 = BASE + (kn - 1) * CHUNK
+    reg[str(kn)] = {'b0': b0, 'halves': halves}
+    json.dump(reg, open(REG, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+    for i, h in enumerate(halves):
+        plan['%s_k%04db_h%d' % (ZONE, kn, i + 1)] = {
+            'tid': h['tid'], 'b0': h['b0'], 'nb': 10,
+            'fok': '5988285455', 'emit': 'emit_cover20_tight_ext4.py',
+            'link': 's%02d' % ((kn - 1) // 25 + 1), 'name': h['name']}
+    json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+    push('split_chunks_%s.json' % ZONE, 'chore(%s): 自动拆块 %d（CI 覆盖洞）' % (ZONE, kn))
+    push(PLAN_NAME, 'chore(%s): plan 纳入 %d 的半块任务' % (ZONE, kn))
+
+
 def ensure_split(key):
     """给一个出洞的 chunk 建两个半节点；返回是否成功登记。"""
     k = key.split('_k')[1].rstrip('b')
@@ -157,43 +201,47 @@ def ensure_split(key):
     if st == 'Proved':
         log(key, '已经被证过（%s），不需要拆' % st)
         return False
+
+    canon, legacy = half_names(kn)
+    b0 = BASE + (kn - 1) * CHUNK
+    halves = []
+
+    # 幂等：上一轮可能已经建好了节点，只是没查到 tid（平台发布/索引有延迟）。
+    for i in (0, 1):
+        nm, t = find_tid_any([canon[i], legacy[i]])
+        if t:
+            log(key, '半节点已存在：', nm, '->', t)
+            halves.append({'name': nm, 'tid': t, 'b0': b0 + i * 10, 'nb': 10})
+    if len(halves) == 2:
+        register(kn, halves, plan, reg)
+        return True
+    if halves:
+        log(key, '只找到 1 个半节点（%d），先不登记，等另一个发布出来' % len(halves))
+        return False
+
     log(key, '出洞且未证 -> 建两个 10 块半节点')
-    for h in (1, 2):
-        nm = '%sk%04db_h%d' % (PREFIX, kn, h)
-        r = post('/submit-problem', {'problems': [half_prob(kn, h)]})
+    for i, h in enumerate((1, 2)):
+        nm = canon[i]
+        r = post('/submit-problem', {'problems': [half_prob(kn, h, nm)]})
         jobs = r.get('jobs') or []
         errs = r.get('errors') or []
         log('  ', nm, '->', '%d jobs' % len(jobs) if jobs else ('错误: %s' % str(errs)[:140]))
         time.sleep(3)
-    # 等发布，收集 tid
-    tids = []
-    for h in (1, 2):
-        nm = '%sk%04db_h%d' % (PREFIX, kn, h)
-        tid2 = None
-        for _ in range(20):
-            tid2 = find_tid(nm)
-            if tid2:
+
+    # 等发布，收集 tid（平台发布高峰期可能慢，窗口放到 ~15 分钟）
+    for i, h in enumerate((1, 2)):
+        nm = None
+        t = None
+        for attempt in range(40):
+            nm, t = find_tid_any([canon[i], legacy[i]])
+            if t:
                 break
-            time.sleep(15)
-        tids.append(tid2)
-        log('  ', nm, '->', tid2)
-        if not tid2:
+            time.sleep(20)
+        log('  ', canon[i], '->', t)
+        if not t:
             return False
-    b0 = BASE + (kn - 1) * CHUNK
-    reg[str(kn)] = {'b0': b0,
-                    'halves': [{'name': '%sk%04db_h1' % (PREFIX, kn), 'tid': tids[0],
-                                'b0': b0, 'nb': 10},
-                               {'name': '%sk%04db_h2' % (PREFIX, kn), 'tid': tids[1],
-                                'b0': b0 + 10, 'nb': 10}]}
-    json.dump(reg, open(REG, 'w', encoding='utf-8'), indent=1, sort_keys=True)
-    for i, h in enumerate(reg[str(kn)]['halves']):
-        plan['%s_k%04db_h%d' % (ZONE, kn, i + 1)] = {
-            'tid': h['tid'], 'b0': h['b0'], 'nb': 10,
-            'fok': '5988285455', 'emit': 'emit_cover20_tight_ext4.py',
-            'link': 's%02d' % ((kn - 1) // 25 + 1), 'name': h['name']}
-    json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
-    push('split_chunks_%s.json' % ZONE, 'chore(%s): 自动拆块 %s（CI 覆盖洞）' % (ZONE, key))
-    push(PLAN_NAME, 'chore(%s): plan 纳入 %s 的半块任务' % (ZONE, key))
+        halves.append({'name': nm, 'tid': t, 'b0': b0 + i * 10, 'nb': 10})
+    register(kn, halves, plan, reg)
     return True
 
 
