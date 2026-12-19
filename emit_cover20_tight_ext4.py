@@ -19,10 +19,17 @@ WD = os.path.dirname(os.path.abspath(__file__)) + '/'
 B0 = int(sys.argv[1]) if len(sys.argv) > 1 else 52905000
 NB = int(os.environ.get('P2M_NB', '20'))
 TPL = os.environ.get('P2M_TPL', 'p2m_tpl_ext4.lean')
-# 可选：把 RSFrame framework 抽成平台 Definition，solution 只留一行 import + 参数，
-# 省 38 KB（解决 ext4 宽池 20 块贴 1MB 上限的问题）。默认空=内联 framework，行为不变。
-# 已验证：import Definitions.Def_RSFrame_grp14_lib_v2 + RSData 在 grp14 测试节点 ACCEPTED。
-IMPORT_FW = os.environ.get('P2M_IMPORT_FRAMEWORK', '')
+# 把 RSFrame framework 抽成平台 Definition，solution 只留一行 import + 参数，
+# 省 50+ KB（ext4/ext5/ext6 的 20 块宽池靠这个才塞进 1 MB 上限）。
+# 默认导入共享定义 RSFrame_lib；P2M_IMPORT_FRAMEWORK=inline 走内联（兼容旧行为）。
+# 平台侧只保留**一份**共享框架定义 RSFrame_lib（最宽的一档：素数池 124200#、
+# fOK 上限 15425888400）。定义不进证明体的 1 MB 预算，所以「最宽」对所有战区都是
+# 最优解：各档位（ext2/ext3/ext4/ext5）生成的证书在 RSFrame_lib 的层级下同样成立
+# （层级是超集：2!/8!/80!/177!/205!/278!/337!/352!，然后 PR）。
+# 想走旧的内联框架（占 50+ KB）时把 P2M_IMPORT_FRAMEWORK 设成 inline。
+_RAW_FW = os.environ.get('P2M_IMPORT_FRAMEWORK', '')
+IMPORT_FW = ('' if _RAW_FW.strip().lower() in ('inline', 'none', 'off')
+             else (_RAW_FW.strip() or 'RSFrame_lib'))
 
 
 def strip_comments(text):
