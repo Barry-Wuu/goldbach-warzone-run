@@ -83,6 +83,48 @@ def links_from_file(path):
     return out
 
 
+def link_bounds(tid):
+    """link 节点自己声明的区间（hlo/hhi）和当前状态。"""
+    try:
+        t = g('/theorems/%s' % tid)
+    except Exception:
+        return None
+    st = t.get('formal_statement') or ''
+    lo = re.search(r'\(hlo\s*:\s*(\d+)\s*<=\s*b\)', st)
+    hi = re.search(r'\(hhi\s*:\s*b\s*<\s*(\d+)\)', st)
+    if not (lo and hi):
+        return None
+    return int(lo.group(1)), int(hi.group(1)), t.get('status')
+
+
+def check_links_cover(links, lo_b, hi_b):
+    """校验 link 区间**连续且恰好覆盖**父区间，并给每个 link 补 blo/bhi。
+
+    为什么必须有这个护栏：分解树里少一个 link 时（link 还没交 sketch，
+    树上就没有它），按 len(links) 均分父区间会得到错误的界，
+    omega 证不出 link 自己的 hlo/hhi -> 父归约 CE。
+    2026-12-19 实测：树上只有 76 个 link，父归约连着 4 次 CE。
+    """
+    for c in links:
+        b = link_bounds(c['tid'])
+        if not b:
+            log('link %s 区间界解析失败' % c.get('name'))
+            return False
+        c['blo'], c['bhi'], c['status'] = b
+    links.sort(key=lambda c: c['blo'])
+    ok = True
+    if links[0]['blo'] != lo_b or links[-1]['bhi'] != hi_b:
+        log('link 区间没盖住父区间 [%d,%d)：实际 [%d,%d)'
+            % (lo_b, hi_b, links[0]['blo'], links[-1]['bhi']))
+        ok = False
+    for a, b in zip(links, links[1:]):
+        if a['bhi'] != b['blo']:
+            log('link 区间不连续：%s [%d,%d) -> %s [%d,%d)'
+                % (a['name'], a['blo'], a['bhi'], b['name'], b['blo'], b['bhi']))
+            ok = False
+    return ok
+
+
 def gen_proof(tid, lo_b, hi_b, links):
     """links: 已按 ordinal 排好序的子 link 列表。"""
     P = 'Richstein2001'
@@ -107,8 +149,6 @@ def gen_proof(tid, lo_b, hi_b, links):
     L.append('        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)')
     L.append('          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\')
     L.append('          n = p + q := by')
-    per = (hi_b - lo_b) // len(links)     # 每个 link 的块数
-
     def emit(a, b, level):
         """link 序号区间 [a, b]（0-based）；level 0 的 rcases 不带 bullet，其余每层带 '·'"""
         ind = '  ' * max(1, level)
@@ -118,7 +158,9 @@ def gen_proof(tid, lo_b, hi_b, links):
             L.append(ind + bul + 'exact %s b hb (by omega) (by omega)' % c['name'])
             return
         mid = (a + b) // 2
-        bound = lo_b + (mid + 1) * per
+        # 切分点用**下一个 link 自己的下界**（不是均分算出来的）——
+        # 均分在 link 数量不等于预期时会切错，omega 就证不出界了。
+        bound = links[mid + 1]['blo']
         L.append(ind + bul + 'rcases Nat.lt_or_ge b %d with h%d | h%d' % (bound, mid, mid))
         emit(a, mid, level + 1)
         emit(mid + 1, b, level + 1)
@@ -182,6 +224,27 @@ def run_one(tid, name=None, submit_it=False, links_file=None, force=False):
     if not links:
         log('no link children found, hold')
         return 1
+    # link 集合必须连续覆盖父区间，否则归约证明的切分点对不上 -> CE。
+    # 分解树只收录「父归约里 import 过」的 link：后面才证出来的 link 不在树上，
+    # 所以树上常常缺几个 —— 这时用 links 文件兜底（文件里是全部 80 个）。
+    if not check_links_cover(links, lo_b, hi_b):
+        log('树上 link 集合不完整/不连续（%d 个）' % len(links))
+        if links_file:
+            flinks = links_from_file(links_file)
+            if flinks and check_links_cover(flinks, lo_b, hi_b):
+                log('改用 links 文件的 %d 个 link' % len(flinks))
+                links = flinks
+                notproved = [c for c in links if c.get('status') != 'Proved']
+                if notproved and not force:
+                    log('links 文件里还有 %d 个 link 没证，hold' % len(notproved))
+                    return 1
+            else:
+                log('links 文件也不完整（%d 个），hold —— 不提交父归约'
+                    % (len(flinks) if flinks else 0))
+                return 1
+        else:
+            log('link 集合不完整/不连续（%d 个），hold —— 不提交父归约' % len(links))
+            return 1
 
     src = gen_proof(tid, lo_b, hi_b, links)
     out = os.path.join(WD, 'p2m_parent_%s.lean' % (name or tid))
