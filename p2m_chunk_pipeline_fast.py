@@ -136,7 +136,6 @@ def main():
             return
 
     if not st.get('certs_done'):
-        global EXT_FOK, EMIT
         t0 = time.time()
         blocks = list(range(B0, B0 + NB))
         for attempt in (0, 1):
