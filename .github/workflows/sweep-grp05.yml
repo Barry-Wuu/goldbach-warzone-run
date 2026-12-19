@@ -163,6 +163,10 @@ jobs:
           P2M_NB: ${{ matrix.nb }}
           P2M_FOK: ${{ matrix.fok }}
           P2M_EMIT: ${{ matrix.emit }}
+          # wide-pool chunks (hole blocks) import the framework as a platform Definition:
+          # the solution then keeps only the import + RSData data, saving 50+ KB,
+          # which is what lets 20 wide-pool blocks fit into the 1 MB limit.
+          P2M_IMPORT_FW: ${{ matrix.import_fw }}
           P2M_NOWAIT: '1'
           # 平台裁决时延中位 187s（最快 24s），等满 90s 纯属浪费 runner：
           # 30s 足够抓到「秒失败」（CE 之类），其余交给平台异步裁决。
