@@ -30,7 +30,7 @@ CLAIM_TTL = int(os.environ.get('P2M_CLAIM_TTL', '1800'))
 # 半块用宽池模板 ext4（素数池 77383#、fOK 上限 5988285455），
 # 因为 ext4 的 PR 字面量比 ext2 大 12.7 KB，20 块塞不进 1 MB 上限。
 SPLIT = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_%s.json' % GRP))
-SPLIT_FOK = os.environ.get('P2M_SPLIT_FOK', '5988285455')
+SPLIT_FOK = os.environ.get('P2M_SPLIT_FOK', '5988283455')   # = 77384^2 - 1（ext4 模板的真实上限）
 SPLIT_EMIT = os.environ.get('P2M_SPLIT_EMIT', 'emit_cover20_tight_ext4.py')
 # 宽池映射（2026-12-19）：出洞的 20 块 chunk 走「宽池模板 + 平台 Definition 导入」。
 #   key = plan key（如 grp05_k1066b），value = {nb, fok, emit, import_fw}
