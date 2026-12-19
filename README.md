@@ -928,6 +928,17 @@ grp04 的 20 块 chunk 有两类洞（CI 里报 `no restorable q for hole %d (bl
 而且以后池子还能再往宽走（PR 字面量还有余量）。
 实测 k0473b 的两个半节点在平台上直接 ACCEPTED（ext4 模板通过 Lean 内核校验）。
 
+实测结果（2026-12-19 10:45）：
+
+| 节点 | 结果 |
+|---|---|
+| k0473b_h1 / k0473b_h2（20 块拆成 2x10 块 + ext4） | ACCEPTED -> Proved |
+| k1594b_h1 / k1594b_h2（ext3 也救不回的洞） | ACCEPTED -> Proved（CI 里 ~4 分钟出结果） |
+| link s64b（26 分支归约：24 个整 chunk + 2 个半节点） | ACCEPTED -> Proved |
+
+**这一套把「卡在覆盖洞上、谁也动不了」的 chunk 变成流水线里的一条普通任务**：
+洞 -> 自动拆半 -> CI 用宽池证 -> link 归约自动多一个分支。
+
 - `p2m_mk_tpl_ext4.py` —— 由 ext3 模板生成 ext4（改 PR 字面量 / PR_ok 范围 /
   `prime_of_coprime_PR` 界 / fOK 上限 / fpool 加 278! 层 / fOK_prime 多一个分支）。
 - `emit_cover20_tight_ext4.py` —— 块数由 `P2M_NB` 决定（默认 20），模板由 `P2M_TPL` 决定。
