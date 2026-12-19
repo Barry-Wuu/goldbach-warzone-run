@@ -159,6 +159,39 @@ def expected_chunks(label, tid, ids):
     return out
 
 
+def split_registry():
+    # 被拆成两个 10 块半节点的 chunk（split_chunks_grp04.json）。
+    # 出洞的 20 块 chunk 在宽池模板下装不进 1 MB 上限，拆成两个半节点后
+    # 就能用 ext4 宽池把洞补上。link 的归约证明随之从 25 个分支变成 26 个。
+    p = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_grp04.json'))
+    try:
+        return json.load(open(p, encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+def expand_split(items):
+    # 把被拆过的 chunk 换成两个 10 块半节点（其它 chunk 原样）。
+    reg = split_registry()
+    out = []
+    for it in items:
+        k = str(it.get('k') or '')
+        try:
+            kn = int(k.rstrip('b'))
+        except Exception:
+            kn = 0
+        ent = reg.get(str(kn)) if reg else None
+        if not ent:
+            it['nb'] = CHUNK
+            out.append(it)
+            continue
+        for i, h in enumerate(ent.get('halves') or []):
+            out.append({'name': h.get('name'), 'k': '%sb_h%d' % (k, i + 1),
+                        'status': None, 'tid': h.get('tid'),
+                        'b0': int(h.get('b0')), 'nb': int(h.get('nb') or 10)})
+    return out
+
+
 def proved_cache():
     p = os.path.join(WD, os.environ.get('P2M_PROVED_CACHE', 'proved_cache_%s.json' % GRP))
     try:
@@ -254,9 +287,9 @@ def sketch_missing(links, ids):
         if any(x.get('status') == 'PENDING' for x in subs):
             done[label] = 'pending'
             continue
-        items = expected_chunks(label, tid, ids)
-        if len(items) != 25:
-            done[label] = 'children=%d' % len(items)
+        items = expand_split(expected_chunks(label, tid, ids))
+        if len(items) < 25 or sum(int(it.get('nb') or CHUNK) for it in items) != 25 * CHUNK:
+            done[label] = 'pieces=%d' % len(items)
             continue
         sts = chunk_status(items)
         if not all(sts.get(it['k']) == 'Proved' for it in items):
@@ -286,13 +319,14 @@ def sketch_missing(links, ids):
               '          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\',
               '          n = p + q := by']
         ind = '  '
-        for i in range(25):
-            bound = b0 + (i + 1) * CHUNK
+        npc = len(items)
+        for i in range(npc):
+            bound = items[i]['b0'] + int(items[i].get('nb') or CHUNK)
             # 名字必须与 chunk 定理名逐字一致（grp19_k1851，不是 grp19_1851）；
             # 若该区间由平行节点证过，则调用那个已证的节点。
             call = ('exact ' + items[i].get('use_name', items[i]['name']) +
                     ' b hb (by omega) ')
-            if i < 24:
+            if i < npc - 1:
                 L.append(ind + 'by_cases hk%d : b < %d' % (i, bound))
                 L.append(ind + '· ' + call + 'hk%d' % i)
                 L.append(ind + '·')
