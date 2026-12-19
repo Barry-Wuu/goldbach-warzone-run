@@ -622,6 +622,18 @@ theorem fin_sound (start fin pos M : ℕ) (h : finOK start fin pos M = true) (hI
 theorem inv_init (start pos : ℕ) (h : pos ≤ start) (h2 : pos % 2 = 0) : Inv start pos 0 :=
   ⟨fun n h1 h3 _ => by omega, fun i hi => by simp at hi, h2⟩
 
+/-- one theorem per block: the seg walk and the final coverage check in a single Bool.
+    The proof body only states this once, so the shared literals
+    (start / pe / Me) appear once per block instead of twice. -/
+def blockOK (start fin pe Me pos0 fuel : ℕ) (d : List ℕ) : Bool :=
+  seg start pe Me pos0 0 d fuel && finOK start fin pe Me
+
+theorem blockOK_cov (start fin pe Me pos0 fuel : ℕ) (d : List ℕ)
+    (h : blockOK start fin pe Me pos0 fuel d = true) (hI : Inv start pos0 0) :
+    ∀ n, start ≤ n → n < fin → n % 2 = 0 → Cov n := by
+  simp only [blockOK, Bool.and_eq_true] at h
+  exact fin_sound start fin pe Me h.2 (seg_sound start pe Me fuel pos0 0 d h.1 hI)
+
 /-! ## From coverage to the block statement -/
 
 theorem block_of_cov (X Y : ℕ)
