@@ -38,12 +38,6 @@ PLAN_NAME = os.environ.get('P2M_PLAN_NAME', 'chunk_plan_grp04.json')
 REG = os.path.join(WD, 'split_chunks_%s.json' % ZONE)
 PLAN = os.path.join(WD, PLAN_NAME)
 
-PREPM = load_prep(PREP)
-PREFIX = PREPM.PREFIX
-BASE = PREPM.BASE
-CHUNK = PREPM.CHUNK
-
-
 def half_prob(k, h):
     nm = '%s%sb_h%d' % (PREFIX, k, h)
     b0 = BASE + (k - 1) * CHUNK + (h - 1) * 10
@@ -111,6 +105,12 @@ def push(path, msg):
     ok = r.get('content', {}).get('sha')
     log('push', path, '->', 'OK' if ok else str(r)[:160])
     return bool(ok)
+
+
+PREPM = load_prep(PREP)
+PREFIX = PREPM.PREFIX
+BASE = PREPM.BASE
+CHUNK = PREPM.CHUNK
 
 
 def failed_hole_chunks(max_runs=10):
