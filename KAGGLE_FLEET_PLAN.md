@@ -58,6 +58,14 @@ CI（20 并发）同时推进，实际更快。
 4. 5 份依次 `Save & Run All`（后台会话，关网页也继续）。
 5. 观察任一份日志：`pool started: 4 workers` + `scan proved=...` 持续上涨即正常。
 
+**CLI 推送（2026-12-19 实测可用）**：`kaggle kernels push -p <dir> -t 41400` 即可，
+`kernel-metadata.json` 需带 `is_private: true` / `enable_internet: true` / `enable_gpu: false`。
+**注意**：当前账号没有配置 Kaggle Secret（notebook 会报"未找到 P2M_API_KEY"），
+CLI 也无法创建 Secret，所以推送副本在 cell 2 里内嵌 P2M key 作兜底
+（仅私有 notebook，仓库源码不含该值）。Secret 建好后内嵌值可删。
+另外：**删除 kernel 会立即终止它正在跑的会话**，这是目前唯一能停会话的 API 手段
+（`kaggle kernels delete`，用于把额度从旧战区腾给 grp05）。
+
 想开更多分片（不推荐，超过 5 个会话会被 Kaggle 拒绝）：
 改 `KAGGLE_SHARD` / `KAGGLE_NSHARD` 即可，分片用稳定哈希，重启不变、互不重复。
 
