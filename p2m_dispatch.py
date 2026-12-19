@@ -204,6 +204,24 @@ def main():
     if claimed:
         log('避让中（别的 worker 认领）：%s' % sorted(claimed))
 
+    # 拆块登记（出洞的 chunk -> 两个 10 块半节点）
+    try:
+        split_reg = json.load(open(SPLIT, encoding='utf-8')) if os.path.exists(SPLIT) else {}
+    except Exception:
+        split_reg = {}
+    if not split_reg:
+        log('拆块登记为空或读不到：%s' % SPLIT)
+    split_chunks = set(int(x) for x in split_reg.keys() if str(x).isdigit())
+    # 宽池映射（出洞的 20 块 chunk -> nb/fok/emit/import_fw）。
+    # 必须在「回写 plan」之前加载，否则 L220 的 wide_reg.get() 会
+    # UnboundLocalError（Python 把它当局部变量，赋值却在其后）。
+    try:
+        wide_reg = json.load(open(WIDE, encoding='utf-8')) if os.path.exists(WIDE) else {}
+    except Exception:
+        wide_reg = {}
+    if wide_reg:
+        log('宽池映射 %d 个 chunk: %s' % (len(wide_reg), ', '.join(sorted(wide_reg))))
+
     # 回写 plan：pipeline 用 plan[KEY] 取 tid/b0，必须是最新的
     try:
         cur = json.load(open(PLAN)) if os.path.exists(PLAN) else {}
@@ -227,22 +245,6 @@ def main():
     log('plan refreshed: %d entries' % len(cur))
 
     todo = []
-    # 拆块登记（出洞的 chunk -> 两个 10 块半节点）
-    # 拆块登记（出洞的 chunk -> 两个 10 块半节点）
-    try:
-        split_reg = json.load(open(SPLIT, encoding='utf-8')) if os.path.exists(SPLIT) else {}
-    except Exception:
-        split_reg = {}
-    if not split_reg:
-        log('拆块登记为空或读不到：%s' % SPLIT)
-    split_chunks = set(int(x) for x in split_reg.keys() if str(x).isdigit())
-    # 宽池映射
-    try:
-        wide_reg = json.load(open(WIDE, encoding='utf-8')) if os.path.exists(WIDE) else {}
-    except Exception:
-        wide_reg = {}
-    if wide_reg:
-        log('宽池映射 %d 个 chunk: %s' % (len(wide_reg), ', '.join(sorted(wide_reg))))
     # 区块级守卫：同区间的兄弟节点可能已 Proved（例如 grp20_v2_* 变体）。
     # 派发前先查区块索引，已证区块一律不派 —— 重复证明白占平台核验额度。
     # 区块级守卫：按**区间标题检索**建立的索引（p2m_block_search）。
