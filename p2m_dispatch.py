@@ -213,6 +213,12 @@ def main():
     log('plan refreshed: %d entries' % len(cur))
 
     todo = []
+    # 拆块登记（出洞的 chunk -> 两个 10 块半节点）
+    try:
+        split_reg = json.load(open(SPLIT, encoding='utf-8')) if os.path.exists(SPLIT) else {}
+    except Exception:
+        split_reg = {}
+    split_chunks = set(int(x) for x in split_reg.keys() if str(x).isdigit())
     # 区块级守卫：同区间的兄弟节点可能已 Proved（例如 grp20_v2_* 变体）。
     # 派发前先查区块索引，已证区块一律不派 —— 重复证明白占平台核验额度。
     # 区块级守卫：按**区间标题检索**建立的索引（p2m_block_search）。
@@ -228,6 +234,13 @@ def main():
         st = st_map.get(k)
         if st != 'Open':
             continue
+        # 已被拆成半节点的 chunk：原来的 20 块节点永远过不了覆盖洞，
+        # 它的证明由两个 10 块半节点承担，别再派它（每轮白跑一个 job）。
+        try:
+            if int(k.rstrip('b')) in split_chunks:
+                continue
+        except Exception:
+            pass
         if guard_idx:
             try:
                 n0 = int(k.rstrip('b'))
@@ -253,7 +266,7 @@ def main():
     # 原来的 20 块节点在宽池下装不下（1 MB 上限），拆成两个 10 块节点后
     # 用 ext4 宽池模板就能把洞补上。
     try:
-        split = json.load(open(SPLIT, encoding='utf-8')) if os.path.exists(SPLIT) else {}
+        split = split_reg
     except Exception:
         split = {}
     if split:
