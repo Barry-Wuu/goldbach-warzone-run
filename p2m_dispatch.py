@@ -280,7 +280,12 @@ def main():
                 htid = h.get('tid')
                 if not htid:
                     continue
-                key = '%s_k%sb_h%d' % (GRP, k, i + 1)
+                # plan key 统一零填充（grp05_k0014b_h1），与 auto_split 写 plan 的
+                # 格式一致 —— 两边不一致就会出现同一节点的两个 plan key。
+                try:
+                    key = '%s_k%04db_h%d' % (GRP, int(k), i + 1)
+                except Exception:
+                    key = '%s_k%sb_h%d' % (GRP, k, i + 1)
                 hb0 = int(h.get('b0') or (GRPBASE + (int(k) - 1) * CHUNK + i * 10))
                 hnb = int(h.get('nb') or 10)
                 try:
