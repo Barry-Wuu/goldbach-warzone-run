@@ -145,6 +145,12 @@ def main():
     for m in re.finditer(r'theorem F(\d+) : RSFrame\.finOK (\d+) (\d+) (\d+) (0x[0-9a-f]+) = true', src):
         i = int(m.group(1))
         fins[i] = (int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5), 16))
+    # 新版布局：S/F 合并成 blockOK 单定理（start fin pe Me pos0 D_i fuel），
+    # 一行同时提供 seg 与 finOK 的回放参数。
+    for m in re.finditer(r'theorem B(\d+) : blockOK (\d+) (\d+) (\d+) (0x[0-9a-f]+) (\d+) (\d+) D(\d+) = true', src):
+        i = int(m.group(1))
+        segs[i] = (int(m.group(2)), int(m.group(4)), int(m.group(5), 16), int(m.group(6)))
+        fins[i] = (int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5), 16))
     print('解析到 %d 段 seg / %d 段 finOK' % (len(segs), len(fins)))
     bad = 0
     for i in sorted(segs):
