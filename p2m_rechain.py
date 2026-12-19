@@ -112,7 +112,9 @@ def dispatch(workflow, inputs=None):
 
 
 def main():
-    wf = os.environ.get('P2M_WORKFLOW', 'sweep-grp19.yml')
+    # 2026-12-19: 默认值从 sweep-grp19.yml 改为空——避免新 workflow 忘设 P2M_WORKFLOW 时误触发已停用的 grp19。
+    # 空值时下方直接跳过 dispatch（只记录 remaining，不续跑）。
+    wf = os.environ.get('P2M_WORKFLOW', '').strip()
     # 父节点已 Proved 即战区收官：不再续跑，避免空转（用户 2026-12-18 定的规则）
     ptid = os.environ.get('P2M_PARENT_TID', '').strip()
     if ptid:
@@ -140,6 +142,9 @@ def main():
         pass
     if n <= 0:
         log('no work left, stop chaining')
+        return 0
+    if not wf:
+        log('P2M_WORKFLOW 未设置——跳过 dispatch（不再默认续跑 grp19）')
         return 0
     if not dispatch(wf, {'max_chunks': os.environ.get('P2M_MAX_CHUNKS', '12')}):
         return 1
