@@ -906,3 +906,44 @@ link 归约 sketch 由 sweep 与本地双线自动补：某 link 的 25 个 chun
 战区 Proved≥98% 连续两次后自动停。**云端会话不受本地休眠影响**，守护只管掉线补位。
 
 重启：`cd /tmp/wz && python3 -u kaggle_fleet_guard.py > /tmp/wz/guard.out 2>&1 &`
+
+### 出洞的 chunk 怎么补：拆成两个 10 块子节点（2026-12-19）
+
+证书的「余因子」`fr = F / prodP(ps)` 必须 `<= fOK` 上限，而 `fOK` 上限 = `(POOL_MAX+1)^2 - 1`，
+`POOL_MAX` 又被**池字面量的体积**卡住：素数池每扩一档，PR 字面量就涨几千 hex 字符。
+
+grp04 实测（CI 里 `no restorable q for hole`，5 个 chunk 卡死，各拖住一个 link）：
+
+| chunk | 洞所在块 | n | 需要的 fr | 需要的 POOL |
+|---|---|---|---|---|
+| k0473b | 52129453 | 52129453804156 | >= 1995614953 | >= 44672 |
+| k1104b | 52142076 | 52142076981208 | >= 2341359541 | >= 48387 |
+| k0683b | 52133641 | 52133641150358 | >= 5988242723 | >= 77383 |
+
+宽池模板 `p2m_tpl_ext4.lean`（POOL 77383#、fOK 5988285455、多一级 278! 阶乘层）能补上，
+但它的 PR 字面量比 ext2 大 **12.7 KB**，20 块一个文件已经贴着 1 MB 上限（1,048,576 B）——
+**塞不进去**。
+
+解法（比「硬塞体积」省事得多）：**把出洞的 20 块 chunk 拆成两个 10 块子节点**。
+文件体积减半 -> 10 块 + 宽池 ≈ 555 KB，余量 ~490 KB，洞随之消失；
+而且以后池子还能再往宽走（PR 字面量还有余量）。
+
+- `p2m_mk_tpl_ext4.py` —— 由 ext3 模板生成 ext4（改 PR 字面量 / PR_ok 范围 /
+  `prime_of_coprime_PR` 界 / fOK 上限 / fpool 加 278! 层 / fOK_prime 多一个分支）。
+- `emit_cover20_tight_ext4.py` —— 块数由 `P2M_NB` 决定（默认 20），模板由 `P2M_TPL` 决定。
+- `p2m_grp04_split.py` —— 建两个半节点并登记 `split_chunks_grp04.json`。
+- 流水线：`chunk_plan_grp04.json` 里带 `nb`（块数）/ `fok`（fOK 上限）/ `emit`（打包脚本），
+  `p2m_chunk_pipeline_fast.py` 按 plan 取值；`p2m_dispatch.py` 把半节点派进矩阵。
+- link 归约：`p2m_sweep.py` 的 `expand_split()` 把被拆的 chunk 换成两个半节点分支，
+  link 的 `by_cases` 链从 25 个分支变成 26 个。
+
+**坑**：
+
+1. 池扩一档，阶乘层必须跟着加一级（`fpool` 的最高阶乘层阈值要 **大于** POOL_MAX），
+   否则落在 `[阶乘层阈值, POOL_MAX]` 的素数 fr 会「落进池里」-> `gcd(fr, PR) != 1` -> `fOK` 判 false。
+   ext2->ext3 补的是 `205! / 42436`，ext4 再补 `278! / 77841`。
+2. `verify_sol.py` 会从 solution 源码自动探测 fOK 参数（`Nat.ble f N` / `allg PR 1 N 20` /
+   `cond (Nat.blt f N) (Nat.factorial K) PR`），ext4 不用改代码即可正确校验。
+3. 平台检索对长串分词会失效：查半节点要用名字的**后两段**（`k0473b_h1`）再按全名比对。
+4. 半块节点的 chunk 名带 `_h1/_h2`，不匹配 `_k(\d+[a-z]?)$` 的正则，
+   所以常规 chunk 扫描不会误把它们当普通 chunk 派工。
