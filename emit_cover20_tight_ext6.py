@@ -109,8 +109,8 @@ for i, P in enumerate(blocks):
     Me, fuel = P['finalM'], P['fuel']
     ch = P['chunks']
     out.append('def D%d : List Nat := [%s]' % (i, ','.join('0x' + c for c in ch)))
-    out.append('theorem B%d : blockOK %d %d %d %s %d D%d %d = true := by decide +kernel'
-               % (i, start, end, pe, Me, pos0, i, fuel))
+    out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
+               % (i, start, end, pe, Me, pos0, fuel, i))
     out.append('')
 
 out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str((B0 + NB) * 1000000) + ' → n % 2 = 0 → RSFrame.Cov n := by')
@@ -118,11 +118,11 @@ out.append('  intro n hn1 hn2 hn3')
 ind = '  '
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
-    # hI/hS/fin 三行合一：inv_init 的两个 norm_num 在 exact 行内完成
-    # （unify 回填 B_i 类型里的字面量后才 elabor，依旧可证）。
+    # hI/hS/fin 三行合一：inv_init 用**具体字面量**（start/pos0 取自块数据），
+    # norm_num 才能对已赋值的 Nat 求值（_ 是 metavar，norm_num 无法处理，会 SORRY）。
     fin = ('exact blockOK_cov _ _ _ _ _ _ _ B%d'
-           ' (RSFrame.inv_init _ _ (by norm_num) (by norm_num))'
-           ' n (by omega) (by omega) hn3' % i)
+           ' (RSFrame.inv_init %d %d (by norm_num) (by norm_num))'
+           ' n (by omega) (by omega) hn3' % (i, start, pos0))
     if i < NB - 1:
         out.append(ind + 'by_cases hb%d : n < %d' % (i, end))
         out.append(ind + '· ' + fin)
