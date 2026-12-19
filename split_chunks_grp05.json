@@ -67,6 +67,23 @@
    }
   ]
  },
+ "720": {
+  "b0": 52174380,
+  "halves": [
+   {
+    "b0": 52174380,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp05_k0720b_h1",
+    "nb": 10,
+    "tid": "5ae1daa8-1623-5f78-9adb-c6f741dbdca0"
+   },
+   {
+    "b0": 52174390,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp05_k0720b_h2",
+    "nb": 10,
+    "tid": "b95b98ca-2a33-5aa9-a9b2-15ecb8c65aa5"
+   }
+  ]
+ },
  "82": {
   "b0": 52161620,
   "halves": [
