@@ -11,7 +11,10 @@ on:
         default: '96'
 
 concurrency:
-  group: sweep-grp04
+  # 组名要**专属**：本仓库的其它战区工作流（另一会话的 grp14 等）也用
+  # 'sweep-grp04' 这个组名时，会互相排队 —— 2026-12-19 10:25 实测：
+  # 我们的 run 排队 45 分钟没启动（jobs=0），链条整个停摆。
+  group: sweep-grp04-z04
   # 关掉 cancel-in-progress：续跑派发的下一轮会等本轮跑完，
   # 否则旧 run 尾部被取消，状态显示 cancelled 容易被误判成失败。
   cancel-in-progress: false
