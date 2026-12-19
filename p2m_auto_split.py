@@ -28,8 +28,18 @@ chunk job 的 ext2 -> ext3 回退只能救回「fr <= 1.77e9」的洞；再宽�
 """
 import argparse, json, os, re, subprocess, sys, time, urllib.request, urllib.error, base64
 
-WD = '/workspace/warzone'
-TOK = open('/workspace/.work/act.py').read().split("TOK='")[1].split("'")[0]
+WD = os.environ.get('P2M_AUTOSPLIT_WD', '/workspace/warzone')
+# GitHub token：优先环境变量，其次上一版会话留下的 act.py，最后本仓 .env。
+# （2026-12-19 起沙箱是干净的，act.py 不在，改成多级兜底才能直接跑。）
+TOK = os.environ.get('GITHUB_TOKEN', '')
+if not TOK:
+    try:
+        TOK = open('/workspace/.work/act.py').read().split("TOK='")[1].split("'")[0]
+    except Exception:
+        for ln in open('/workspace/warzone/.env', encoding='utf-8'):
+            if ln.startswith('GITHUB_TOKEN='):
+                TOK = ln.split('=', 1)[1].strip()
+                break
 GH = 'https://api.github.com'
 REPO = 'Barry-Wuu/goldbach-warzone-run'
 H = {'User-Agent': 'x', 'Authorization': 'Bearer ' + TOK}
