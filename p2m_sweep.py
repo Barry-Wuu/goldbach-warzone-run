@@ -163,7 +163,9 @@ def split_registry():
     # 被拆成两个 10 块半节点的 chunk（split_chunks_grp04.json）。
     # 出洞的 20 块 chunk 在宽池模板下装不进 1 MB 上限，拆成两个半节点后
     # 就能用 ext4 宽池把洞补上。link 的归约证明随之从 25 个分支变成 26 个。
-    p = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_grp04.json'))
+    # 2026-12-19: 默认值写死 grp04 会让 grp05 的 link 归约读到别区的拆块表 ——
+    # 被拆过的 chunk 仍按 20 块整节点归约，那个节点永远证不出来，link 永远收不了口。
+    p = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_%s.json' % GRP))
     try:
         return json.load(open(p, encoding='utf-8'))
     except Exception:
