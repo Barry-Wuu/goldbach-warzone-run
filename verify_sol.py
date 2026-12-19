@@ -147,10 +147,27 @@ def main():
         fins[i] = (int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5), 16))
     # 新版布局：S/F 合并成 blockOK 单定理（start fin pe Me pos0 D_i fuel），
     # 一行同时提供 seg 与 finOK 的回放参数。
-    for m in re.finditer(r'theorem B(\d+) : blockOK (\d+) (\d+) (\d+) (0x[0-9a-f]+) (\d+) (\d+) D(\d+) = true', src):
+    # Me 字段两种形式：裸 hex（0x...) 或 run5 游程压缩
+    #   (0x<prefix> * 16 ^ k + run5 k)   —— 后者需求值 Me = prefix*16^k + run5(k)。
+    # 正则 group：g1=i g2=start g3=fin g4=pe
+    #   g5=裸hex | (g6=prefix g7=16^k指数 g8=run5参数)   g9=pos0 g10=fuel g11=D_index
+    for m in re.finditer(
+            r'theorem B(\d+) : blockOK (\d+) (\d+) (\d+) '
+            r'(?:0x([0-9a-f]+)|\(0x([0-9a-f]+) \* 16 \^ (\d+) \+ run5 (\d+)\))'
+            r' (\d+) (\d+) D(\d+) = true', src):
         i = int(m.group(1))
-        segs[i] = (int(m.group(2)), int(m.group(4)), int(m.group(5), 16), int(m.group(6)))
-        fins[i] = (int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5), 16))
+        start = int(m.group(2)); fin = int(m.group(3)); pe = int(m.group(4))
+        if m.group(5) is not None:      # 裸 hex
+            me = int(m.group(5), 16)
+        else:                           # run5 表达式
+            prefix = m.group(6); k = int(m.group(7))
+            run5 = 0
+            for _ in range(k):
+                run5 = run5 * 16 + 5
+            me = int(prefix, 16) * (16 ** k) + run5
+        pos0 = int(m.group(9))
+        segs[i] = (start, pe, me, pos0)
+        fins[i] = (start, fin, pe, me)
     print('解析到 %d 段 seg / %d 段 finOK' % (len(segs), len(fins)))
     bad = 0
     for i in sorted(segs):
