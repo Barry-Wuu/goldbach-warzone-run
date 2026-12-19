@@ -29,7 +29,7 @@ CLAIM_TTL = int(os.environ.get('P2M_CLAIM_TTL', '1800'))
 # 拆块任务：出洞的 20 块 chunk 被拆成两个 10 块子节点（split_chunks_grp04.json）。
 # 半块用宽池模板 ext4（素数池 77383#、fOK 上限 5988285455），
 # 因为 ext4 的 PR 字面量比 ext2 大 12.7 KB，20 块塞不进 1 MB 上限。
-SPLIT = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_grp04.json'))
+SPLIT = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_%s.json' % GRP))
 SPLIT_FOK = os.environ.get('P2M_SPLIT_FOK', '5988285455')
 SPLIT_EMIT = os.environ.get('P2M_SPLIT_EMIT', 'emit_cover20_tight_ext4.py')
 
@@ -214,10 +214,13 @@ def main():
 
     todo = []
     # 拆块登记（出洞的 chunk -> 两个 10 块半节点）
+    # 拆块登记（出洞的 chunk -> 两个 10 块半节点）
     try:
         split_reg = json.load(open(SPLIT, encoding='utf-8')) if os.path.exists(SPLIT) else {}
     except Exception:
         split_reg = {}
+    if not split_reg:
+        log('拆块登记为空或读不到：%s' % SPLIT)
     split_chunks = set(int(x) for x in split_reg.keys() if str(x).isdigit())
     # 区块级守卫：同区间的兄弟节点可能已 Proved（例如 grp20_v2_* 变体）。
     # 派发前先查区块索引，已证区块一律不派 —— 重复证明白占平台核验额度。
