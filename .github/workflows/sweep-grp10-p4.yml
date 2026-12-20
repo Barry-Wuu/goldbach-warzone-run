@@ -85,11 +85,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAX_CHUNKS: ${{ inputs.max_chunks }}
           # 同轮内 sweep 与 dispatch 共用一份 chunk 状态表（省掉一遍 2000 次查询）
-          P2M_STATUS_FILE: state/chunk_status_grp17_p4.json
-          # grp13 目前没有别的会话在证（没有平行节点），区间标题检索每轮 ~191s 可省
+          P2M_STATUS_FILE: state/chunk_status_grp10_p4.json
+          # grp10 目前没有别的会话在证（没有平行节点），区间标题检索每轮 ~191s 可省
           P2M_SKIP_INDEX_REFRESH: '1'
         run: |
-          python p2m_sweep.py --sketch-only --parent-tid 0d25bf51-492b-5bde-a024-b98ab8b991db
+          python p2m_sweep.py --sketch-only --parent-tid 276bfcb9-40d4-527b-8b31-de7caf34634d
           # 池子要盖过 sweep 阶段的空转：实测每轮只派 44-56 个，
           # 池子在下一轮 sweep 跑完前就见底，有 ~4-6 分钟空转（占空比 ~50%）。
           # 一次派 96 个 → 池子可跑 96/14×102s ≈ 583s，覆盖 sweep（~250s）。
