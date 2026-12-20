@@ -54,6 +54,9 @@ PLAN_NAME = os.environ.get('P2M_PLAN_NAME', 'chunk_plan_grp04.json')
 # 半块（10 块）仍出洞时的升级目标：ext5 宽池（池 114031#、fOK 13003297023）
 EXT5_EMIT = 'emit_cover20_tight_ext5.py'
 EXT5_FOK = '13003297023'
+# ext7 终极宽池（池 157701#、fOK 24869920803）：ext5 也救不回来的洞升级到这里
+EXT7_EMIT = 'emit_cover20_tight_ext7.py'
+EXT7_FOK = '24869920803'
 REG = os.path.join(WD, 'split_chunks_%s.json' % ZONE)
 PLAN = os.path.join(WD, PLAN_NAME)
 
@@ -207,8 +210,8 @@ def escalate_ext5(key):
     if not e:
         log(key, 'plan 里没有条目，跳过')
         return False
-    if e.get('emit') == EXT5_EMIT:
-        log(key, '已经是 ext5 仍失败 -> 只能人工看洞（可能要继续拆成 5 块）')
+    if e.get('emit') in (EXT5_EMIT, EXT7_EMIT):
+        log(key, '已经是 ext5/ext7 仍失败 -> 只能人工看洞（可能要继续拆成 5 块）')
         return False
     try:
         st = g('/theorems/' + e['tid']).get('status')
@@ -225,10 +228,46 @@ def escalate_ext5(key):
     return True
 
 
+def escalate_ext7(key):
+    """ext5（10 块）仍然出洞：升级到 ext7 终极宽池（池 157701#、fOK 24869920803）。
+
+    ext7 覆盖 grp17-p4 s15b 的洞 n=53669108855746（min fr=24869837281，
+    需要 POOL >= 157701）。10 块 inline 框架 ~500 KB，稳在 1 MB 内。
+    """
+    plan = json.load(open(PLAN, encoding='utf-8'))
+    e = plan.get(key)
+    if not e:
+        log(key, 'plan 里没有条目，跳过')
+        return False
+    if e.get('emit') == EXT7_EMIT:
+        log(key, '已经是 ext7 仍失败 -> 只能人工看洞')
+        return False
+    try:
+        st = g('/theorems/' + e['tid']).get('status')
+    except Exception:
+        st = None
+    if st == 'Proved':
+        log(key, '已被证过，不需要处理')
+        return False
+    e['emit'] = EXT7_EMIT
+    e['fok'] = EXT7_FOK
+    json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+    push(PLAN_NAME, 'chore(%s): %s 半块升级 ext7 终极宽池（fOK %s）' % (ZONE, key, EXT7_FOK))
+    log(key, '已切到 ext7（fOK %s），下一轮 CI 直接派工' % EXT7_FOK)
+    return True
+
+
 def ensure_split(key):
     """给一个出洞的 chunk 建两个半节点；返回是否成功登记。"""
-    # 半节点还出洞：20 拆 10 已经做过，改走 ext5 宽池（不继续拆块，10 块仍能塞进 1MB）
+    # 半节点还出洞：先升 ext5，ext5 也不行再升 ext7
     if '_h' in key:
+        plan = json.load(open(PLAN, encoding='utf-8'))
+        cur = plan.get(key, {}).get('emit', '')
+        if cur == EXT5_EMIT:
+            return escalate_ext7(key)
+        if cur == EXT7_EMIT:
+            log(key, '已经是 ext7 仍失败 -> 只能人工看')
+            return False
         return escalate_ext5(key)
     k = key.split('_k')[1].rstrip('b')
     kn = int(k)
