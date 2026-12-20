@@ -83,29 +83,21 @@ for i, P in enumerate(blocks):
 out.append('theorem cov : ∀ n, %d ≤ n → n < %d → n %% 2 = 0 → RSFrame.Cov n := by'
            % (B0 * 1000000, (B0 + NB) * 1000000))
 out.append('  intro n hn1 hn2 hn3')
-# 扁平排版：所有 · 与 by 同级（2 空格），· 与其后的 by_cases 连写、不空行。
-# 仅为排版，语义不变。分支内 hS/fin 比 · 深一级（4 空格）表示归属该分支。
+# 去点扁平（平台实测 ACCEPTED）：by_cases 链去掉 bullet ·，全部 2 空格同级。
+# tactic 默认应用到第一个目标，exact/have 逐个消耗：每个 by_cases 把 else 分支
+# 分成两个，紧接的 hI/hS/fin 解决 then 分支，下一个 by_cases 继续处理剩余 else。
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
     hI = ('have hI%d : RSFrame.Inv %d %d 0 := RSFrame.inv_init %d %d (by norm_num) (by norm_num)'
           % (i, start, pos0, start, pos0))
-    hS = '    have hS%d := RSFrame.seg_sound _ _ _ _ _ _ _ S%d hI%d' % (i, i, i)
-    fin = '    exact RSFrame.fin_sound _ _ _ _ F%d hS%d n (by omega) (by omega) hn3' % (i, i)
-    if i == 0:
-        out.append('  by_cases hb0 : n < %d' % end)
-        out.append('  · ' + hI)
-        out.append(hS)
-        out.append(fin)
-    elif i < NB - 1:
-        out.append('  · by_cases hb%d : n < %d' % (i, end))
-        out.append('  · ' + hI)
-        out.append(hS)
-        out.append(fin)
-    else:
-        out.append('  · ' + hI)
-        out.append(hS)
-        out.append(fin)
-out += ['end RSData', '']
+    hS = 'have hS%d := RSFrame.seg_sound _ _ _ _ _ _ _ S%d hI%d' % (i, i, i)
+    fin = 'exact RSFrame.fin_sound _ _ _ _ F%d hS%d n (by omega) (by omega) hn3' % (i, i)
+    if i < NB - 1:
+        out.append('  by_cases hb%d : n < %d' % (i, end))
+    out.append('  ' + hI)
+    out.append('  ' + hS)
+    out.append('  ' + fin)
+out += ['', 'end RSData', '']
 
 STMT = """(b : Nat) (hb : b < 400000001)
     (hlo : %d <= b) (hhi : b < %d) :

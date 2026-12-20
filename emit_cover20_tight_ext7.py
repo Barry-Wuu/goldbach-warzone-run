@@ -143,19 +143,15 @@ for i, P in enumerate(blocks):
 
 out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str((B0 + NB) * 1000000) + ' → n % 2 = 0 → RSFrame.Cov n := by')
 out.append('  intro n hn1 hn2 hn3')
+# 去点扁平（平台实测 ACCEPTED）：by_cases 链去掉 bullet，全部 2 空格同级。
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
     fin = ('exact blockOK_cov _ _ _ _ (by norm_num) B%d'
            ' n (by omega) (by omega) hn3' % i)
-    if i == 0:
-        out.append('  by_cases hb0 : n < %d' % end)
-        out.append('  · ' + fin)
-    elif i < NB - 1:
-        out.append('  · by_cases hb%d : n < %d' % (i, end))
-        out.append('  · ' + fin)
-    else:
-        out.append('  · ' + fin)
-out += ['end RSData', '']
+    if i < NB - 1:
+        out.append('  by_cases hb%d : n < %d' % (i, end))
+    out.append('  ' + fin)
+out += ['', 'end RSData', '']
 
 STMT = """(b : Nat) (hb : b < 400000001)
     (hlo : %d <= b) (hhi : b < %d) :

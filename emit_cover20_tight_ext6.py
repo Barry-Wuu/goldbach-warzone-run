@@ -139,8 +139,12 @@ for i, P in enumerate(blocks):
 
 out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str((B0 + NB) * 1000000) + ' → n % 2 = 0 → RSFrame.Cov n := by')
 out.append('  intro n hn1 hn2 hn3')
-# 扁平排版（与 ext7 一致）：所有 · 与 by 同级（2 空格），
-# · 与其后的 by_cases 连写、不空行。仅为排版，语义不变。
+# 去点扁平（平台实测 ACCEPTED）：by_cases 链去掉 bullet ·，全部 2 空格同级。
+# Lean tactic 默认应用到第一个目标，exact 逐个消耗目标：每个 by_cases 把 else
+# 分支分成两个，紧接的 exact 解决 then 分支，下一个 by_cases 继续处理剩余 else
+# 分支。目标数刚好平衡（N 个 by_cases + N 个 exact → 0 剩余），无需 bullet。
+# 注意：不能写成「· by_cases + · exact 同级」——那样 hbN 的 pos/neg 无法归属，
+# 会 CE（unsolved goals + No goals to be solved）。已用平台测试 theorem 验证。
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
     # hI/hS/fin 三行合一：inv_init 用**具体字面量**（start/pos0 取自块数据），
@@ -148,15 +152,10 @@ for i, P in enumerate(blocks):
     fin = ('exact blockOK_cov _ _ _ _ _ _ _ B%d'
            ' (RSFrame.inv_init %d %d (by norm_num) (by norm_num))'
            ' n (by omega) (by omega) hn3' % (i, start, pos0))
-    if i == 0:
-        out.append('  by_cases hb0 : n < %d' % end)
-        out.append('  · ' + fin)
-    elif i < NB - 1:
-        out.append('  · by_cases hb%d : n < %d' % (i, end))
-        out.append('  · ' + fin)
-    else:
-        out.append('  · ' + fin)
-out += ['end RSData', '']
+    if i < NB - 1:
+        out.append('  by_cases hb%d : n < %d' % (i, end))
+    out.append('  ' + fin)
+out += ['', 'end RSData', '']
 
 STMT = """(b : Nat) (hb : b < 400000001)
     (hlo : %d <= b) (hhi : b < %d) :

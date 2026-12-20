@@ -267,21 +267,17 @@ def make_sketch(B0, parent_label, k_start):
           '        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)',
           '          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\',
           '          n = p + q := by']
-    # 扁平排版：所有 · 与 by 同级（2 空格），· 与其后的 by_cases 连写、不空行。
-    # 仅为排版，语义不变（bullet 聚焦 goal，缩进不参与语义）。
+    # 去点扁平（平台实测 ACCEPTED）：by_cases 链去掉 bullet，全部 2 空格同级。
     for i in range(NCHUNK):
         k = k_start + i
         nm = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_part_3_grp23_k%04d' % k
         bound = B0 + (i + 1) * CHUNK
         call = 'exact %s b hb (by omega) ' % nm
-        if i == 0:
-            L.append('  by_cases hk0 : b < %d' % bound)
-            L.append('  · ' + call + 'hk0')
-        elif i < NCHUNK - 1:
-            L.append('  · by_cases hk%d : b < %d' % (i, bound))
-            L.append('  · ' + call + 'hk%d' % i)
+        if i < NCHUNK - 1:
+            L.append('  by_cases hk%d : b < %d' % (i, bound))
+            L.append('  ' + call + 'hk%d' % i)
         else:
-            L.append('  · ' + call + '(by omega)')
+            L.append('  ' + call + '(by omega)')
     open(out, 'w', encoding='utf-8').write('\n'.join(L) + '\n')
     log('sketch written %s (%d chars)' % (out, len('\n'.join(L))))
     return out
