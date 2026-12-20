@@ -83,25 +83,29 @@ for i, P in enumerate(blocks):
 out.append('theorem cov : ∀ n, %d ≤ n → n < %d → n %% 2 = 0 → RSFrame.Cov n := by'
            % (B0 * 1000000, (B0 + NB) * 1000000))
 out.append('  intro n hn1 hn2 hn3')
-ind = '  '
+# 扁平排版：所有 · 与 by 同级（2 空格），· 与其后的 by_cases 连写、不空行。
+# 仅为排版，语义不变。分支内 hS/fin 比 · 深一级（4 空格）表示归属该分支。
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
     hI = ('have hI%d : RSFrame.Inv %d %d 0 := RSFrame.inv_init %d %d (by norm_num) (by norm_num)'
           % (i, start, pos0, start, pos0))
-    hS = 'have hS%d := RSFrame.seg_sound _ _ _ _ _ _ _ S%d hI%d' % (i, i, i)
-    fin = 'exact RSFrame.fin_sound _ _ _ _ F%d hS%d n (by omega) (by omega) hn3' % (i, i)
-    if i < NB - 1:
-        out.append(ind + 'by_cases hb%d : n < %d' % (i, end))
-        out.append(ind + '· ' + hI)
-        out.append(ind + '  ' + hS)
-        out.append(ind + '  ' + fin)
-        out.append(ind + '·')
-        ind += '  '
+    hS = '    have hS%d := RSFrame.seg_sound _ _ _ _ _ _ _ S%d hI%d' % (i, i, i)
+    fin = '    exact RSFrame.fin_sound _ _ _ _ F%d hS%d n (by omega) (by omega) hn3' % (i, i)
+    if i == 0:
+        out.append('  by_cases hb0 : n < %d' % end)
+        out.append('  · ' + hI)
+        out.append(hS)
+        out.append(fin)
+    elif i < NB - 1:
+        out.append('  · by_cases hb%d : n < %d' % (i, end))
+        out.append('  · ' + hI)
+        out.append(hS)
+        out.append(fin)
     else:
-        out.append(ind + hI)
-        out.append(ind + hS)
-        out.append(ind + fin)
-out += ['', 'end RSData', '']
+        out.append('  · ' + hI)
+        out.append(hS)
+        out.append(fin)
+out += ['end RSData', '']
 
 STMT = """(b : Nat) (hb : b < 400000001)
     (hlo : %d <= b) (hhi : b < %d) :
