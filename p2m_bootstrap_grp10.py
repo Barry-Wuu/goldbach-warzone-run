@@ -47,6 +47,11 @@ def submit_problem(name, title, statement, preamble, nls):
         try:
             req = urllib.request.Request(BASE + '/submit-problem', data=body, method='POST', headers=h)
             r = json.loads(urllib.request.urlopen(req, timeout=120).read())
+            # API returns 200 with errors[] when theorem already exists
+            errs = r.get('errors') or []
+            if any('already exists' in e for e in errs):
+                log('  %s already exists, searching...' % name)
+                return find_tid(name)
             # Async: poll publish job until PUBLISHED
             job_id = (r.get('jobs') or [{}])[0].get('job_id') if r.get('jobs') else None
             if not job_id:
@@ -79,9 +84,11 @@ def submit_problem(name, title, statement, preamble, nls):
 
 def find_tid(name):
     """按名字搜索 theorem_id。"""
-    short = name.split('_')[-1]  # e.g. s01, k0001
-    for q in [short, name[-30:]]:
-        for off in (0, 100):
+    # Extract label: s01, s15b, k0001b, etc.
+    m = re.search(r'_(s\d+[a-z]?|k\d+[a-z]?)$', name)
+    label = m.group(1) if m else name[-20:]
+    for q in [label, name[-40:]]:
+        for off in (0, 100, 200):
             try:
                 r = g('/theorems?limit=100&offset=%d&view=compact&q=%s' % (off, q))
                 for t in r.get('theorems', []):
