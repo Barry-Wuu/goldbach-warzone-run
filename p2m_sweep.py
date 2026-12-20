@@ -41,6 +41,19 @@ def key_of(name):
 
 
 def collect_ids(ids):
+    # 只接受与本地 ids 文件 key 格式一致的 key：从现有 key 推断后缀风格。
+    # grp10 用 k0001b..k2000b（带 b 后缀绕开旧幽灵占位）；平台 publish-jobs 里
+    # 还留着旧版无后缀的 k0001..k1200，若一并收进来会让 dispatch 的 int() 崩。
+    # 现有 key 全是「数字+字母」→ 过滤掉纯数字 key；全是纯数字 → 过滤掉带字母的。
+    old = [k for k in ids if re.fullmatch(r'k\d+[a-z]', k)]
+    require_suffix = len(old) > len(ids) / 2   # 多数带字母后缀
+
+    def acceptable(k):
+        if not k:
+            return False
+        has_suffix = bool(re.search(r'[a-z]$', k))
+        return has_suffix == require_suffix
+
     for off in range(0, 1200, 100):
         try:
             r = g('/publish-jobs?limit=100&offset=%d' % off)
@@ -51,7 +64,7 @@ def collect_ids(ids):
             nm = j.get('theorem_name') or ''
             if '%s_%s_k' % (PART, GRP) in nm and j.get('theorem_id'):
                 k = key_of(nm)
-                if k:
+                if acceptable(k):
                     ids[k] = j['theorem_id']
         if len(jl) < 100:
             break
@@ -67,7 +80,7 @@ def collect_ids(ids):
                 nm = t.get('theorem_name') or ''
                 if '%s_%s_k' % (PART, GRP) in nm:
                     k = key_of(nm)
-                    if k:
+                    if acceptable(k):
                         ids[k] = t.get('theorem_id') or t.get('id')
             if len(ts) < 100:
                 break
