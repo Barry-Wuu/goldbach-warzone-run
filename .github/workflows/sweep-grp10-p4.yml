@@ -97,8 +97,8 @@ jobs:
           # 覆盖洞自愈：扫最近失败 job，出洞的 chunk 自动拆两半；
           # 半节点仍出洞则升级 ext5 宽池（只改 plan，不建新节点）。
           # 全程 || true：拆块失败不能挡住本轮正常派工。
-          P2M_AUTOSPLIT_WD="$GITHUB_WORKSPACE" P2M_ZONE=grp17p4 \
-            P2M_PREP=p2m_grp05_prep P2M_PLAN_NAME=chunk_plan_grp17_p4.json \
+          P2M_AUTOSPLIT_WD="$GITHUB_WORKSPACE" P2M_ZONE=grp10p4 \
+            P2M_PREP=p2m_grp10_prep P2M_PLAN_NAME=chunk_plan_grp10_p4.json \
             python p2m_auto_split.py || true
 
       - name: Parent reduction
@@ -109,14 +109,14 @@ jobs:
           # 才提交（脚本自己有护栏）。带 --force 会在还有 link 没证时提交，
           # 平台可能按「分解结构」判 SKETCH_ACCEPTED 把父节点标成 Proved ——
           # 那等于提前收口（父 Proved = 战区收官），不是我们要的真收口。
-          python p2m_parent_proof.py --parents-file parent_tids_grp17_p4.json --links-file grp17_link_nodes_p4.json --submit || true
+          python p2m_parent_proof.py --parents-file parent_tids_grp10_p4.json --links-file grp10_link_nodes_p4.json --submit || true
 
       - name: Commit refreshed registry
         run: |
           git config user.name  'prove2me-bot'
           git config user.email 'bot@prove2me.local'
-          git add all_grp17_ids_p4.json chunk_plan_grp17_p4.json grp17_open_links_p4.json plan_run.json local_claims_grp17_p4.json block_index_grp17_p4.json proved_cache_grp17_p4.json || true
-          git diff --staged --quiet || (git commit -m 'sweep: refresh grp17-p4 chunk registry' && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
+          git add all_grp10_ids_p4.json chunk_plan_grp10_p4.json grp10_open_links_p4.json plan_run.json local_claims_grp10_p4.json block_index_grp10_p4.json proved_cache_grp10_p4.json || true
+          git diff --staged --quiet || (git commit -m 'sweep: refresh grp10-p4 chunk registry' && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
 
   chunk:
     needs: sweep
@@ -163,7 +163,7 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
           P2M_TID: ${{ matrix.tid }}
           P2M_B0: ${{ matrix.b0 }}
-          P2M_PLAN: chunk_plan_grp17_p4.json
+          P2M_PLAN: chunk_plan_grp10_p4.json
           # 半块任务（拆成 10 块）的参数直接由 matrix 传下来：
           # 普通 chunk 这三个变量为空，pipeline 回落到 plan / 默认值。
           P2M_NB: ${{ matrix.nb }}
@@ -183,7 +183,7 @@ jobs:
           # 平台裁决时延中位 187s（最快 24s），等满 90s 纯属浪费 runner：
           # 30s 足够抓到「秒失败」（CE 之类），其余交给平台异步裁决。
           P2M_WAIT_SEC: '30'
-          P2M_GUARD_LINKS: grp17_open_links_p4.json
+          P2M_GUARD_LINKS: grp10_open_links_p4.json
           P2M_BLOCK_INDEX: block_index_grp10_p4.json
         run: |
           python p2m_chunk_pipeline_fast.py "${{ matrix.key }}"
@@ -241,7 +241,7 @@ jobs:
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          P2M_WORKFLOW: sweep-grp17-p4.yml
+          P2M_WORKFLOW: sweep-grp10-p4.yml
           P2M_MAX_CHUNKS: '96'
         run: |
           python p2m_rechain.py || true
