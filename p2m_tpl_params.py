@@ -18,6 +18,7 @@ verify_sol.py 会从 solution 源码里自动探测 fOK 上限 / 素数池上界
     ext4             5988283455     77383    77841
     ext5             13003297023   114031   114244
     ext6             15425888400   124200   124609
+    ext7             24869920803   157701   158404
 """
 import os
 
@@ -29,6 +30,7 @@ TEMPLATES = {
     'emit_cover20_tight_ext4.py': ('5988283455', 77383, 77841),
     'emit_cover20_tight_ext5.py': ('13003297023', 114031, 114244),
     'emit_cover20_tight_ext6.py': ('15425888400', 124200, 124609),
+    'emit_cover20_tight_ext7.py': ('24869920803', 157701, 158404),
 }
 DEFAULT = TEMPLATES['emit_cover20_tight_ext2.py']
 
