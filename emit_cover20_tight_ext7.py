@@ -138,25 +138,23 @@ for i, P in enumerate(blocks):
     else:
         out.append('theorem B%d : blockOK %d %d %s %d D%d = true := by decide +kernel'
                    % (i, start, peOff, Me, fuel, i))
-    out.append('')
 
 out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str((B0 + NB) * 1000000) + ' → n % 2 = 0 → RSFrame.Cov n := by')
 out.append('  intro n hn1 hn2 hn3')
-ind = '  '
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
-    # hI 用具体字面量：inv_init 的 pos0 = start - 8192，norm_num 才能对已赋值的 Nat 求值
     fin = ('exact blockOK_cov _ _ _ _ B%d'
            ' (RSFrame.inv_init %d %d (by norm_num) (by norm_num))'
            ' n (by omega) (by omega) hn3' % (i, start, start - 8192))
-    if i < NB - 1:
-        out.append(ind + 'by_cases hb%d : n < %d' % (i, end))
-        out.append(ind + '· ' + fin)
-        out.append(ind + '·')
-        ind += '  '
+    if i == 0:
+        out.append('  by_cases hb0 : n < %d' % end)
+        out.append('  · ' + fin)
+    elif i < NB - 1:
+        out.append('  · by_cases hb%d : n < %d' % (i, end))
+        out.append('  · ' + fin)
     else:
-        out.append(ind + fin)
-out += ['', 'end RSData', '']
+        out.append('  · ' + fin)
+out += ['end RSData', '']
 
 STMT = """(b : Nat) (hb : b < 400000001)
     (hlo : %d <= b) (hhi : b < %d) :
