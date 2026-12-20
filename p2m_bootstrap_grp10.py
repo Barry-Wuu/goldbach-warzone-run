@@ -84,18 +84,22 @@ def submit_problem(name, title, statement, preamble, nls):
 
 def find_tid(name):
     """按名字搜索 theorem_id。"""
-    # Extract label: s01, s15b, k0001b, etc.
+    import urllib.parse
     m = re.search(r'_(s\d+[a-z]?|k\d+[a-z]?)$', name)
     label = m.group(1) if m else name[-20:]
-    for q in [label, name[-40:]]:
+    for q in [label, name]:
         for off in (0, 100, 200):
             try:
-                r = g('/theorems?limit=100&offset=%d&view=compact&q=%s' % (off, q))
+                r = g('/theorems?limit=100&offset=%d&view=compact&q=%s' % (off, urllib.parse.quote(q)))
+                if '__err' in r:
+                    log('  find_tid g() error: %s' % r['__err'])
+                    continue
                 for t in r.get('theorems', []):
                     if t.get('theorem_name') == name:
                         return t['theorem_id']
-            except Exception:
-                pass
+            except Exception as e:
+                log('  find_tid exception: %r' % e)
+    log('  find_tid FAILED for %s (label=%s)' % (name, label))
     return None
 
 def link_statement(lo, hi):
