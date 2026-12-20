@@ -108,15 +108,16 @@ if RUN5:
 # 打包成一个 blockOK 定理，start/pe/Me 等大字面量每块只写一遍（每份证明体
 # 多付 ~450B 的定义行，换来 20 块 × ~1.65KB 的重复字面量，净省 ~32KB）。
 out += [
-    'def blockOK (start fin pe Me pos0 fuel : Nat) (d : List Nat) : Bool :=',
-    '  RSFrame.seg start pe Me pos0 0 d fuel && RSFrame.finOK start fin pe Me',
+    'def blockOK (start peOff Me fuel : Nat) (d : List Nat) : Bool :=',
+    '  RSFrame.seg start (start + peOff) Me (start - 8192) 0 d fuel &&',
+    '    RSFrame.finOK start (start + 1000000) (start + peOff) Me',
     '',
-    'theorem blockOK_cov (start fin pe Me pos0 fuel : Nat) (d : List Nat)',
-    '    (h : blockOK start fin pe Me pos0 fuel d = true) (hI : RSFrame.Inv start pos0 0) :',
-    '    ∀ n, start ≤ n → n < fin → n % 2 = 0 → RSFrame.Cov n := by',
+    'theorem blockOK_cov (start peOff Me fuel : Nat) (d : List Nat)',
+    '    (h : blockOK start peOff Me fuel d = true) (hI : RSFrame.Inv start (start - 8192) 0) :',
+    '    ∀ n, start ≤ n → n < start + 1000000 → n % 2 = 0 → RSFrame.Cov n := by',
     '  simp only [blockOK, Bool.and_eq_true] at h',
-    '  exact RSFrame.fin_sound start fin pe Me h.2',
-    '    (RSFrame.seg_sound start pe Me fuel pos0 0 d h.1 hI)',
+    '  exact RSFrame.fin_sound start (start + 1000000) (start + peOff) Me h.2',
+    '    (RSFrame.seg_sound start (start + peOff) Me fuel (start - 8192) 0 d h.1 hI)',
     '',
 ]
 for i, P in enumerate(blocks):
@@ -124,6 +125,7 @@ for i, P in enumerate(blocks):
     Me, fuel = P['finalM'], P['fuel']
     ch = P['chunks']
     out.append('def D%d : List Nat := [%s]' % (i, ','.join('0x' + c for c in ch)))
+    peOff = pe - start
     if RUN5:
         # Me 掩码的 hex 位只取 {0,1,4,5}；尾部是连续 '5' 游程（>800 位），
         # 拆成 0x<prefix> * 16^k + run5 k，让 kernel 求值（表达式恒等于裸 hex）。
@@ -131,11 +133,11 @@ for i, P in enumerate(blocks):
         k = len(mx) - len(mx.rstrip('5'))
         prefix = mx[:len(mx) - k]
         me_expr = '(%s * 16 ^ %d + run5 %d)' % ('0x' + prefix, k, k)
-        out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
-                   % (i, start, end, pe, me_expr, pos0, fuel, i))
+        out.append('theorem B%d : blockOK %d %d %s %d D%d = true := by decide +kernel'
+                   % (i, start, peOff, me_expr, fuel, i))
     else:
-        out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
-                   % (i, start, end, pe, Me, pos0, fuel, i))
+        out.append('theorem B%d : blockOK %d %d %s %d D%d = true := by decide +kernel'
+                   % (i, start, peOff, Me, fuel, i))
     out.append('')
 
 out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str((B0 + NB) * 1000000) + ' → n % 2 = 0 → RSFrame.Cov n := by')
@@ -143,11 +145,10 @@ out.append('  intro n hn1 hn2 hn3')
 ind = '  '
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
-    # hI/hS/fin 三行合一：inv_init 用**具体字面量**（start/pos0 取自块数据），
-    # norm_num 才能对已赋值的 Nat 求值（_ 是 metavar，norm_num 无法处理，会 SORRY）。
-    fin = ('exact blockOK_cov _ _ _ _ _ _ _ B%d'
+    # hI 用具体字面量：inv_init 的 pos0 = start - 8192，norm_num 才能对已赋值的 Nat 求值
+    fin = ('exact blockOK_cov _ _ _ _ B%d'
            ' (RSFrame.inv_init %d %d (by norm_num) (by norm_num))'
-           ' n (by omega) (by omega) hn3' % (i, start, pos0))
+           ' n (by omega) (by omega) hn3' % (i, start, start - 8192))
     if i < NB - 1:
         out.append(ind + 'by_cases hb%d : n < %d' % (i, end))
         out.append(ind + '· ' + fin)
