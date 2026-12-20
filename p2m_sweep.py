@@ -24,7 +24,9 @@ OUT = os.path.join(WD, 'plan_run.json')
 GRP = os.environ.get('P2M_GRP', 'grp17')
 PART = os.environ.get('P2M_PART', 'part_3')
 GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
-CHUNK = 20
+CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
+NCHUNK = int(os.environ.get('P2M_NCHUNK', '25'))          # 每 link 的 chunk 数
+LINK_BLOCKS = int(os.environ.get('P2M_LINK_BLOCKS', '500'))  # 每 link 块数
 # 本轮算好的 chunk 状态表：写盘给 dispatch 复用（同一轮不必查两遍平台）
 STATUS_CACHE = {}
 
@@ -135,7 +137,7 @@ def expected_chunks(label, tid, ids):
     """
     # 标签可能是 's05'，也可能是 b 变体 's05b'（平台里 plain 名字被预留时用）
     s = int(re.sub(r'[^0-9]', '', label))
-    first = 1 + (s - 1) * 25
+    first = 1 + (s - 1) * NCHUNK
     out = []
     for c in link_children(tid):
         nm = c.get('theorem_name') or ''
@@ -144,9 +146,9 @@ def expected_chunks(label, tid, ids):
             out.append({'name': nm, 'k': m.group(1), 'status': c.get('status'),
                         'tid': c.get('theorem_id'),
                         'b0': GRPBASE + (int(m.group(1).rstrip('b')) - 1) * CHUNK})
-    if len(out) != 25:
+    if len(out) != NCHUNK:
         out = []
-        for i in range(25):
+        for i in range(NCHUNK):
             k = first + i
             # ids 的 key 是节点名里的数字段（补零形如 '0026'），
             # 但历史文件里也存过不补零的，这里两种都试。
@@ -290,14 +292,14 @@ def sketch_missing(links, ids):
             done[label] = 'pending'
             continue
         items = expand_split(expected_chunks(label, tid, ids))
-        if len(items) < 25 or sum(int(it.get('nb') or CHUNK) for it in items) != 25 * CHUNK:
+        if len(items) < NCHUNK or sum(int(it.get('nb') or CHUNK) for it in items) != NCHUNK * CHUNK:
             done[label] = 'pieces=%d' % len(items)
             continue
         sts = chunk_status(items)
         if not all(sts.get(it['k']) == 'Proved' for it in items):
             done[label] = 'waiting_chunks'
             continue
-        b0 = GRPBASE + (s - 1) * 500
+        b0 = GRPBASE + (s - 1) * LINK_BLOCKS
         sketch = os.path.join(WD, 'p2m_sketch_%s_%s.lean' % (GRP, label))
         L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
         # 若某 chunk 由别的（平行）节点证过，import 并调用那个已证的节点。
@@ -313,7 +315,7 @@ def sketch_missing(links, ids):
             L.append('import Theorems.Thm_' + use.replace('.', '_'))
         L += ['', 'set_option maxRecDepth 200000',
               'theorem solution (b : Nat) (hb : b < 400000001)',
-              '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + 25 * CHUNK),
+              '    (hlo : %d <= b) (hhi : b < %d) :' % (b0, b0 + NCHUNK * CHUNK),
               '    forall (n : Nat), Membership.mem ((Finset.Icc (max 4 (b * 1000000))',
               '      (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1))).filter (fun n => Even n)) n ->',
               '      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\\',
@@ -348,10 +350,10 @@ def sketch_missing(links, ids):
 def submit_sketch(tid, path, b0, label):
     import uuid
     bnd = '----wb' + uuid.uuid4().hex
-    expl = ('Reduction sketch for %s link %s (blocks %d-%d): import the 25 chunk theorems '
+    expl = ('Reduction sketch for %s link %s (blocks %d-%d): import the %d chunk theorems '
             'and dispatch b to the unique chunk covering it by nested by_cases; each chunk '
-            'is a 20-block direct certificate closed by RSFrame.block_of_cov.'
-            % (GRP, label, b0, b0 + 25 * CHUNK))
+            'is a %d-block direct certificate closed by RSFrame.block_of_cov.'
+            % (GRP, label, b0, b0 + NCHUNK * CHUNK, NCHUNK, CHUNK))
     body = []
     for k, v in (('theorem_id', tid), ('proof_type', 'prove'), ('explanation', expl)):
         body.append(('--%s' % bnd + chr(13) + chr(10) +

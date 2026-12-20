@@ -39,20 +39,26 @@ PARENT_NAME = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_
 PREFIX = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
 PREAMBLE = 'import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Parity'
 TAGS = ['computational-number-theory', 'goldbach', 'richstein', 'sieve']
-LINK_BLOCKS = 500
-CHUNK = 20
-NLINK = 80
-NCHUNK = 25
+# 层级参数可用环境变量覆盖：默认 80 link × 25 chunk × 20 块 = 40000 块（历史战区）。
+# 优化战区（如 part_4 grp17）用 20 link × 100 chunk × 20 块，减少 link 数、树更浅。
+LINK_BLOCKS = int(os.environ.get('P2M_LINK_BLOCKS', '500'))
+CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
+NLINK = int(os.environ.get('P2M_NLINK', '80'))
+NCHUNK = int(os.environ.get('P2M_NCHUNK', '25'))
 TOTAL_CHUNK = NLINK * NCHUNK
 BATCH = int(os.environ.get('P2M_BATCH', '25'))
 BATCH_PAUSE = float(os.environ.get('P2M_BATCH_PAUSE', '4'))
 RETRY_BACKOFF = float(os.environ.get('P2M_RETRY_BACKOFF', '20'))
 
-IDS = os.path.join(WD, 'all_%s_ids.json' % GRP)
-PLAN = os.path.join(WD, 'chunk_plan_%s.json' % GRP)
-LINKS = os.path.join(WD, '%s_all_links.json' % GRP)
-OPEN_LINKS = os.path.join(WD, '%s_open_links.json' % GRP)
-PARENTS = os.path.join(WD, 'parent_tids_%s.json' % GRP)
+# registry 文件名后缀：不同 part 的同名 grp（如 part_3 grp17 与 part_4 grp17）
+# 用 P2M_TAG 隔离，避免互相覆盖；默认空串，老战区文件名不变。
+TAG = os.environ.get('P2M_TAG', '')
+_suf = ('_' + TAG) if TAG else ''
+IDS = os.path.join(WD, 'all_%s_ids%s.json' % (GRP, _suf))
+PLAN = os.path.join(WD, 'chunk_plan_%s%s.json' % (GRP, _suf))
+LINKS = os.path.join(WD, '%s_all_links%s.json' % (GRP, _suf))
+OPEN_LINKS = os.path.join(WD, '%s_open_links%s.json' % (GRP, _suf))
+PARENTS = os.path.join(WD, 'parent_tids_%s%s.json' % (GRP, _suf))
 SOURCE_TMPL = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, Math. Comp. 70 (2001), '
                '1745-1749, https://doi.org/10.1096/S0025-5718-00-01290-4, Section 2 (the segmented '
                'sieve: every even n in a block is p + q with p a small prime and q a sieve survivor); '
@@ -138,11 +144,12 @@ def link_prob(s, suffix=''):
     lo = link_b0(s)
     return {
         'theorem_name': nm,
-        'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (%s link %d%s of 80)'
-                         % (lo, lo + LINK_BLOCKS - 1, GRP, s, suffix),
+        'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (%s link %d%s of %d)'
+                         % (lo, lo + LINK_BLOCKS - 1, GRP, s, suffix, NLINK),
         'formal_statement': theorem_body(short(nm), lo, lo + LINK_BLOCKS),
         'natural_language_statement': natural_language(
-            lo, lo + LINK_BLOCKS, 'one of the 80 contiguous 500-block links', PARENT_NAME),
+            lo, lo + LINK_BLOCKS,
+            'one of the %d contiguous %d-block links' % (NLINK, LINK_BLOCKS), PARENT_NAME),
         'preamble': PREAMBLE,
         'source': SOURCE,
         'tags': TAGS,
@@ -155,12 +162,12 @@ def chunk_prob(k, suffix=''):
     link = 's%02d' % ((k - 1) // NCHUNK + 1)
     return {
         'theorem_name': nm,
-        'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (%s chunk %d%s of 2000)'
-                         % (lo, lo + CHUNK - 1, GRP, k, suffix),
+        'theorem_title': 'Segmented sieve witnesses, blocks %d-%d (%s chunk %d%s of %d)'
+                         % (lo, lo + CHUNK - 1, GRP, k, suffix, TOTAL_CHUNK),
         'formal_statement': theorem_body(short(nm), lo, lo + CHUNK),
         'natural_language_statement': natural_language(
             lo, lo + CHUNK,
-            'one of the 25 contiguous 20-block chunks of link %s' % link,
+            'one of the %d contiguous %d-block chunks of link %s' % (NCHUNK, CHUNK, link),
             PREFIX + link),
         'preamble': PREAMBLE,
         'source': SOURCE,

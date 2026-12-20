@@ -21,7 +21,8 @@ OUT = os.path.join(WD, 'plan_run.json')
 GRP = os.environ.get('P2M_GRP', 'grp17')
 PART = os.environ.get('P2M_PART', 'part_3')
 GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
-CHUNK = 20
+CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
+NCHUNK = int(os.environ.get('P2M_NCHUNK', '25'))   # 每 link 的 chunk 数
 MAX_TRY = 3
 # 认领表 TTL（秒）：默认 1800。轮次加快后同一 chunk 可能在更长窗口内仍被占用，
 # 可用 P2M_CLAIM_TTL 调长，避免仓库提交冲突导致认领丢失而重复派工。
@@ -234,7 +235,7 @@ def main():
             continue
         _key = '%s_k%s' % (GRP, k)
         cur[_key] = {'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK,
-                     'link': 's%02d' % ((n - 1) // 25 + 1)}
+                     'link': 's%02d' % ((n - 1) // NCHUNK + 1)}
         _wm = wide_reg.get(_key) or {}
         if _wm:
             cur[_key].update({'nb': int(_wm.get('nb') or CHUNK),
