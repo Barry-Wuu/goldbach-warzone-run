@@ -87,19 +87,19 @@ def find_tid(name):
     import urllib.parse
     m = re.search(r'_(s\d+[a-z]?|k\d+[a-z]?)$', name)
     label = m.group(1) if m else name[-20:]
-    for q in [label, name]:
+    # Use grp10_<label> as query (short queries like 's01' return 400)
+    short_q = '%s_%s' % (GRP, label)
+    for q in [short_q, name]:
         for off in (0, 100, 200):
             try:
                 r = g('/theorems?limit=100&offset=%d&view=compact&q=%s' % (off, urllib.parse.quote(q)))
                 if '__err' in r:
-                    log('  find_tid g() error: %s' % r['__err'])
                     continue
                 for t in r.get('theorems', []):
                     if t.get('theorem_name') == name:
                         return t['theorem_id']
-            except Exception as e:
-                log('  find_tid exception: %r' % e)
-    log('  find_tid FAILED for %s (label=%s)' % (name, label))
+            except Exception:
+                pass
     return None
 
 def link_statement(lo, hi):
