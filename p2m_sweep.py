@@ -41,15 +41,18 @@ def key_of(name):
 
 
 def collect_ids(ids):
-    # 只接受与本地 ids 文件 key 格式一致的 key：从现有 key 推断后缀风格。
-    # grp10 用 k0001b..k2000b（带 b 后缀绕开旧幽灵占位）；平台 publish-jobs 里
-    # 还留着旧版无后缀的 k0001..k1200，若一并收进来会让 dispatch 的 int() 崩。
-    # 现有 key 全是「数字+字母」→ 过滤掉纯数字 key；全是纯数字 → 过滤掉带字母的。
-    old = [k for k in ids if re.fullmatch(r'k\d+[a-z]', k)]
-    require_suffix = len(old) > len(ids) / 2   # 多数带字母后缀
+    # 只接受与本地 ids 文件 key 格式一致的 key。grp10 用 k0001b..k2000b
+    # （带 b 后缀绕开旧幽灵占位）。平台 q 检索/全局 publish-jobs 会混入：
+    #   - 旧版无后缀 k0001..k1200（幽灵占位）
+    #   - 跨 part 节点（part_2_grp10_k1818 等），key_of 提取成纯数字 1818
+    #   - 名字里含 grp10 但无 _k 段的节点，提取成 0801b 之类（无 k 前缀）
+    # 若全收进来，dispatch 的 int(k.rstrip('b')) 会在非 k####b 的 key 上崩。
+    # 严格条件：必须以 k 开头 + 数字 + 可选单字母后缀，且后缀风格与本地一致。
+    old = [k for k in ids if re.fullmatch(r'k\d+[a-z]?', k)]
+    require_suffix = bool(old) and len([k for k in old if re.search(r'[a-z]$', k)]) > len(old) / 2
 
     def acceptable(k):
-        if not k:
+        if not k or not re.fullmatch(r'k\d+[a-z]?', k):
             return False
         has_suffix = bool(re.search(r'[a-z]$', k))
         return has_suffix == require_suffix
