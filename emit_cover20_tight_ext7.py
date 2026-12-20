@@ -112,10 +112,12 @@ out += [
     '  RSFrame.seg start (start + peOff) Me (start - 8192) 0 d fuel &&',
     '    RSFrame.finOK start (start + 1000000) (start + peOff) Me',
     '',
-    'theorem blockOK_cov (start peOff Me fuel : Nat) (d : List Nat)',
-    '    (h : blockOK start peOff Me fuel d = true) (hI : RSFrame.Inv start (start - 8192) 0) :',
+    'theorem blockOK_cov (start peOff Me fuel : Nat) (hEven : start % 2 = 0) (d : List Nat)',
+    '    (h : blockOK start peOff Me fuel d = true) :',
     '    ∀ n, start ≤ n → n < start + 1000000 → n % 2 = 0 → RSFrame.Cov n := by',
     '  simp only [blockOK, Bool.and_eq_true] at h',
+    '  have hI : RSFrame.Inv start (start - 8192) 0 :=',
+    '    RSFrame.inv_init start (start - 8192) (by omega) (by omega)',
     '  exact RSFrame.fin_sound start (start + 1000000) (start + peOff) Me h.2',
     '    (RSFrame.seg_sound start (start + peOff) Me fuel (start - 8192) 0 d h.1 hI)',
     '',
@@ -143,9 +145,8 @@ out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str
 out.append('  intro n hn1 hn2 hn3')
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
-    fin = ('exact blockOK_cov _ _ _ _ B%d'
-           ' (RSFrame.inv_init %d %d (by norm_num) (by norm_num))'
-           ' n (by omega) (by omega) hn3' % (i, start, start - 8192))
+    fin = ('exact blockOK_cov _ _ _ _ (by norm_num) B%d'
+           ' n (by omega) (by omega) hn3' % i)
     if i == 0:
         out.append('  by_cases hb0 : n < %d' % end)
         out.append('  · ' + fin)
