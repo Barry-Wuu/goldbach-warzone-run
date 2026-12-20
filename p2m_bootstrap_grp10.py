@@ -29,25 +29,47 @@ PREFIX = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s' %
 def log(*a):
     print('[bootstrap %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
 
-def submit_problem(name, title, statement, preamble):
-    """创建 Open 问题节点，返回 theorem_id。"""
-    body = json.dumps({
+def submit_problem(name, title, statement, preamble, nls):
+    """创建 Open 问题节点，返回 theorem_id（异步轮询 publish job）。"""
+    payload = {
         'theorem_name': name,
         'theorem_title': title,
         'formal_statement': statement,
         'preamble': preamble,
+        'natural_language_statement': nls,
         'source': 'J. Richstein, Verifying the Goldbach conjecture up to 4e14, Section 2 (segmented sieve)',
         'tags': ['computational-number-theory', 'goldbach', 'richstein', 'sieve'],
-    }, ensure_ascii=False).encode('utf-8')
+    }
+    body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     h = {'User-Agent': 'x', 'Authorization': 'Bearer ' + token(),
          'Content-Type': 'application/json'}
     for attempt in range(5):
         try:
             req = urllib.request.Request(BASE + '/submit-problem', data=body, method='POST', headers=h)
             r = json.loads(urllib.request.urlopen(req, timeout=120).read())
-            return r.get('theorem_id')
+            # Async: poll publish job until PUBLISHED
+            job_id = (r.get('jobs') or [{}])[0].get('job_id') if r.get('jobs') else None
+            if not job_id:
+                # Maybe already has theorem_id directly
+                if r.get('theorem_id'):
+                    return r['theorem_id']
+                log('  no job_id in response: %s' % str(r)[:200])
+                time.sleep(5)
+                continue
+            # Poll job
+            for _ in range(30):
+                time.sleep(5)
+                jr = g('/publish-jobs/%s' % job_id)
+                st = jr.get('status')
+                if st == 'PUBLISHED':
+                    return jr.get('theorem_id')
+                if st in ('FAILED', 'ERROR'):
+                    log('  publish job %s -> %s' % (job_id, st))
+                    return None
+            log('  publish job %s timeout' % job_id)
+            return None
         except urllib.error.HTTPError as e:
-            if e.code == 409:  # already exists
+            if e.code == 409:
                 log('  %s already exists, searching...' % name)
                 return find_tid(name)
             time.sleep(5)
@@ -120,7 +142,8 @@ def main():
         tid = find_tid(name)
         if not tid:
             tid = submit_problem(name, 'Segmented sieve witnesses, blocks %d-%d (grp10 link %d of %d)' % (lo, hi - 1, i, NLINK),
-                               link_statement(lo, hi).replace('%s_%s' % (PREFIX, label), name), PREAMBLE)
+                               link_statement(lo, hi).replace('%s_%s' % (PREFIX, label), name), PREAMBLE,
+                               'For every even integer $n$ in the block range $[10^6 b, 10^6(b+1))$ with $%d \\le b < %d$, there exist a prime $p \\le 5569$ and a sieve survivor $q$ such that $n = p + q$.' % (lo, hi))
         if tid:
             links[label] = {'name': name, 'tid': tid, 'status': 'Open'}
             log('  -> %s' % tid)
@@ -149,7 +172,8 @@ def main():
                 stmt = chunk_statement(lo, hi).replace('theorem ', 'theorem %s ' % cname, 1)
                 tid = submit_problem(cname,
                     'Segmented sieve witnesses, blocks %d-%d (grp10 chunk %d of %d)' % (lo, hi - 1, (i-1)*NCHUNK+j, NLINK*NCHUNK),
-                    stmt, PREAMBLE)
+                    stmt, PREAMBLE,
+                    'For every even integer $n$ in the block range $[10^6 b, 10^6(b+1))$ with $%d \\le b < %d$, there exist a prime $p \\le 5569$ and a sieve survivor $q$ such that $n = p + q$.' % (lo, hi))
             if tid:
                 k = '%04db' % ((i - 1) * NCHUNK + j)
                 ids[k] = tid
