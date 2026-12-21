@@ -165,8 +165,11 @@ def cmd_chunks():
     done = [0]
     def one(task):
         key, k, lo, hi = task
-        name = PREFIX + '_' + key
-        tid = submit_one(name, key, lo, hi, 'Segmented sieve witnesses, blocks %d-%d (grp18 chunk %d)'%(lo,hi-1,k))
+        # 定理名必须带 k 前缀（k0001b）：Lean theorem 名不能以数字开头，
+        # 否则 "unexpected token; expected identifier" CE。ids key 仍是 0001b。
+        tname = 'k' + key
+        name = PREFIX + '_' + tname
+        tid = submit_one(name, tname, lo, hi, 'Segmented sieve witnesses, blocks %d-%d (grp18 chunk %d)'%(lo,hi-1,k))
         if tid and tid != 'ALREADY':
             with _lock:
                 ids[key] = tid
