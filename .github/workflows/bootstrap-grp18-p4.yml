@@ -1,0 +1,83 @@
+name: bootstrap-grp18-p4
+
+on:
+  workflow_dispatch:
+    inputs:
+      chunks_per_link:
+        description: 'chunks per link (100 = full, 5 = test)'
+        required: false
+        default: '100'
+
+concurrency:
+  group: bootstrap-grp18-p4
+  cancel-in-progress: false
+
+env:
+  P2M_GRP: grp18
+  P2M_PART: part_4
+  P2M_GRPBASE: '53680000'
+  P2M_IDS_FILE: all_grp18_ids_p4.json
+  P2M_PLAN_FILE: chunk_plan_grp18_p4.json
+  P2M_LINKS_FILE: grp18_open_links_p4.json
+  P2M_CLAIMS_FILE: local_claims_grp18_p4.json
+  P2M_BLOCK_INDEX: block_index_grp18_p4.json
+  P2M_PARENT_TID: 5b710401-0a34-511a-a0f7-28e25ea41081
+  P2M_NLINK: '20'
+  P2M_NCHUNK: '100'
+  P2M_LINK_BLOCKS: '2000'
+  P2M_CHUNK: '20'
+  P2M_TAG: 'p4'
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install sympy
+
+      - name: Bootstrap grp18 part_4
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python p2m_bootstrap_grp18.py --chunks-per-link ${{ inputs.chunks_per_link }}
+
+      - name: Commit created nodes
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add all_grp18_ids_p4.json grp18_open_links_p4.json chunk_plan_grp18_p4.json 2>/dev/null || true
+          git diff --cached --quiet && echo "no changes" && exit 0
+          git commit -m "chore(grp18): bootstrap link/chunk nodes" || true
+          for i in 1 2 3 4 5; do
+            git push && break
+            echo "push attempt $i failed, retry in 20s"
+            sleep 20
+          done
