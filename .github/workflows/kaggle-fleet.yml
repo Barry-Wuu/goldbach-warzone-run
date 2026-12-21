@@ -43,8 +43,9 @@ jobs:
       - name: Stop old workers (delete, free 5-session quota)
         if: ${{ github.event.inputs.action == 'start' || github.event.inputs.action == 'stop' || github.event_name == 'schedule' }}
         run: |
+          # Kaggle 用 notebook 内的 title 生成 slug（带 part4-s70s76- 前缀），与 metadata id 不同
           for i in 0 1 2 3 4; do
-            python3 -m kaggle kernels delete -y "wubarry/grp22-cert-worker-s${i}o5" 2>&1 || true
+            python3 -m kaggle kernels delete -y "wubarry/grp22-part4-s70s76-cert-worker-s${i}o5" 2>&1 || true
           done
 
       - name: Push 5 shard workers (20 cores)
@@ -59,5 +60,5 @@ jobs:
         if: ${{ github.event.inputs.action == 'status' }}
         run: |
           for i in 0 1 2 3 4; do
-            python3 -m kaggle kernels status "wubarry/grp22-cert-worker-s${i}o5" 2>&1 || true
+            python3 -m kaggle kernels status "wubarry/grp22-part4-s70s76-cert-worker-s${i}o5" 2>&1 || true
           done
