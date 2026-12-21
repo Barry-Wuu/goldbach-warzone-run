@@ -1,0 +1,64 @@
+name: kaggle-fleet
+
+# CI 驱动 Kaggle 云端 20 核（5 会话 × 4 核）算证书。
+# 与本地/CI 证书池并行的第三路算力：CI runner 负责 push notebook 拉起会话，
+# 云端 worker 自己分片领活、算证书、提交 prove2.me。
+# 触发：workflow_dispatch（手动）或定时（cron）。
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'start=删旧+推5个worker拉起20核 / stop=删5个worker / status=查状态'
+        required: true
+        default: 'start'
+        type: choice
+        options: [start, stop, status]
+  schedule:
+    # 每 6 小时补位一次（Kaggle 单会话 12h 上限，月中重推续命）
+    - cron: '0 */6 * * *'
+
+jobs:
+  kaggle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install kaggle CLI
+        run: pip install kaggle six
+
+      - name: Configure Kaggle credentials
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+        run: |
+          mkdir -p ~/.kaggle
+          printf '%s' "$KAGGLE_TOKEN" > ~/.kaggle/access_token
+          chmod 600 ~/.kaggle/access_token
+          python3 -m kaggle kernels list --user wubarry >/dev/null  # 验证凭证
+
+      - name: Stop old workers (delete, free 5-session quota)
+        if: ${{ github.event.inputs.action == 'start' || github.event.inputs.action == 'stop' || github.event_name == 'schedule' }}
+        run: |
+          # Kaggle 用 notebook 内的 title 生成 slug（带 part4-s70s76- 前缀），与 metadata id 不同
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels delete -y "wubarry/grp22-part4-s70s76-cert-worker-s${i}o5" 2>&1 || true
+          done
+
+      - name: Push 5 shard workers (20 cores)
+        if: ${{ github.event.inputs.action == 'start' || github.event_name == 'schedule' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels push -p kaggle_fleet/grp22_shard${i}of5 -t 41400 2>&1
+            sleep 5
+          done
+
+      - name: Status
+        if: ${{ github.event.inputs.action == 'status' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels status "wubarry/grp22-part4-s70s76-cert-worker-s${i}o5" 2>&1 || true
+          done
