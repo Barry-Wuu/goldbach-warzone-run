@@ -41,18 +41,23 @@ WORKERS = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 NB = 20
 # 注意用 `or` 兜底：workflow 里普通 chunk 的 P2M_FOK/P2M_EMIT 会渲染成空串，
 # 用 os.environ.get(k, default) 会得到空串（而不是默认值），后面就再也兜不住了。
-EXT_FOK = os.environ.get('P2M_FOK') or '1350048048'
-EMIT = os.environ.get('P2M_EMIT') or 'emit_cover20_tight_ext2.py'
+# 默认用最宽档 ext6：共享框架 Def_RSFrame_lib 的 fOK 上限本来就是 15425888400
+# （= 124200#），Lean 侧能验的 fr，生成侧却自己先卡在 1350048048 拒掉 ——
+# 2026-12-21 grp22 s70/s76 的两个覆盖洞（块 53874831 / 53877852）就是这么来的。
+EXT_FOK = os.environ.get('P2M_FOK') or '15425888400'
+EMIT = os.environ.get('P2M_EMIT') or 'emit_cover20_tight_ext6.py'
 # 战区级默认档位：P2M_DEF_FOK / P2M_DEF_EMIT 覆盖上面的默认值
 # （matrix 里的 nb/fok/emit 为空时回落到这里）。
 # grp08 用 ext6（素数池 124200#、fOK 上限 15425888400）作为默认：
 # 它是最宽的一档，20 块 + run5 省流后证明体 885 KB，稳在 1 MB 上限内。
 DEF_FOK = os.environ.get('P2M_DEF_FOK') or EXT_FOK
 DEF_EMIT = os.environ.get('P2M_DEF_EMIT') or EMIT
-# ext3：素数池 42112#、fOK 上限 1773504768（= 42113^2 - 1）
-# 当 ext2 在某个块上留下覆盖洞（q-1 含 > 1.35e9 的素因子）时自动回退
-WIDE_FOK = '1773504768'
-WIDE_EMIT = 'emit_cover20_tight_ext3.py'
+# 覆盖洞（no restorable q）时的回退档：ext6（fOK 15425888400 = 124200#）。
+# ext3（1773504768）**不够** —— 2026-12-21 实测块 53874831 的洞需要
+# fr=1980546703，ext3 依旧过不了；下一档 ext7（24869920803）需要配套框架
+# RSFrame_ext7，还没接进回退链。
+WIDE_FOK = '15425888400'
+WIDE_EMIT = 'emit_cover20_tight_ext6.py'
 # ext4：素数池 77383#、fOK 上限 5988285455（= 77384^2 - 1）
 # PR 字面量比 ext2 大 12.7 KB，**20 块装不下 1 MB**，所以 ext4 只用于
 # 拆成 10 块（nb=10）的节点，由 plan 里的 nb/fok/emit 指定。
@@ -176,7 +181,7 @@ def main():
                 if ('no restorable q' not in str(e) or attempt == 1
                         or any(w in EMIT for w in WIDE_EMITS)):
                     raise
-                log('出现覆盖洞：放宽 fr 上限到 %s 并切 ext3 模板重跑' % WIDE_FOK)
+                log('出现覆盖洞：放宽 fr 上限到 %s 并切 ext6 模板重跑' % WIDE_FOK)
                 EXT_FOK = WIDE_FOK
                 EMIT = WIDE_EMIT
                 for B in blocks:
