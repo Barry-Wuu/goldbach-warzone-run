@@ -126,3 +126,26 @@ theorem solution (b : Nat) (hb : b < 400000001)
 
 脚本：`/workspace/.work/cert/mk_link_sketch.py`（先查 25 个 chunk 全 Proved 才提交）。
 s76 秒过 ACCEPTED，s70 稍慢也 ACCEPTED。
+
+### 补充：覆盖洞自愈阶梯（ext6 -> ext7）
+
+「中间遇到洞就停住」的机制：洞 = 块内**某个偶数**没有任何带 Pocklington 证书的素数
+能表示它（n = q + p, p ≤ 5569）。证书的命题要求覆盖**每个**偶数，所以洞不能
+「跳过这个块继续」—— 这一块要么补上、要么整块作废。洞是**剪枝阶段末尾**才发现的
+（前面 32023 个素数、~23000 张证书都算完了），日志上看起来就像「跑到一半停了」。
+
+两级自愈：
+
+1. **块内**：洞出现后回头找**被剪掉且已有证书**的 q 恢复（restore）；
+2. **chunk 级**：流水线捕获 `no restorable q` -> 删本 chunk 的缓存 -> 换一个**更宽的
+   证书池 + 对应框架**重跑整个 chunk。
+
+第 2 级现在接成阶梯（`FOK_LADDER`），逐级放宽，只有阶梯到顶才真的停：
+
+| 级 | fOK | 框架 | 备注 |
+|---|---|---|---|
+| ext6 | 15425888400 | `Def_RSFrame_lib` | 默认档 |
+| ext7 | 24869920803 | `Def_RSFrame_ext7b` | 平台已发布；fOK 24870236208、PR 池 157701#、15-bit pairs / 19-bit stride、8 个名字齐全 |
+
+ext7 档本地实测：20 块解 905 055 B（883.8 KB），`import Definitions.Def_RSFrame_ext7b`
++ 旧式 blockOK 分派，稳在 1 MB 内。ext3（1.77e9）**不在阶梯里** —— 实测不够。

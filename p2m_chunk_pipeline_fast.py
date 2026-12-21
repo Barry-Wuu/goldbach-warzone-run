@@ -52,12 +52,29 @@ EMIT = os.environ.get('P2M_EMIT') or 'emit_cover20_tight_ext6.py'
 # 它是最宽的一档，20 块 + run5 省流后证明体 885 KB，稳在 1 MB 上限内。
 DEF_FOK = os.environ.get('P2M_DEF_FOK') or EXT_FOK
 DEF_EMIT = os.environ.get('P2M_DEF_EMIT') or EMIT
-# 覆盖洞（no restorable q）时的回退档：ext6（fOK 15425888400 = 124200#）。
+# 覆盖洞（no restorable q）时的**自愈阶梯**（从窄到宽，逐级重跑整个 chunk）：
+#   ext6: fOK 15425888400（= 124200#），框架 Def_RSFrame_lib
+#   ext7: fOK 24869920803（= 157702^2 - 1），框架 Def_RSFrame_ext7b
+#         （平台已发布：fOK 24870236208 略宽，15-bit pairs / 19-bit stride，
+#          Cov/Inv/seg/seg_sound/fin_sound/finOK/inv_init/block_of_cov 名字齐全，
+#          本地 20 块解 905 KB，稳在 1 MB 内）
 # ext3（1773504768）**不够** —— 2026-12-21 实测块 53874831 的洞需要
-# fr=1980546703，ext3 依旧过不了；下一档 ext7（24869920803）需要配套框架
-# RSFrame_ext7，还没接进回退链。
-WIDE_FOK = '15425888400'
-WIDE_EMIT = 'emit_cover20_tight_ext6.py'
+# fr=1980546703，ext3 依旧过不了。
+FOK_LADDER = [
+    ('15425888400', 'emit_cover20_tight_ext6.py', 'RSFrame_lib'),
+    ('24869920803', 'emit_cover20_tight_ext7.py', 'RSFrame_ext7b'),
+]
+WIDE_FOK = FOK_LADDER[0][0]
+WIDE_EMIT = FOK_LADDER[0][1]
+
+
+def next_rung(cur_fok):
+    # 阶梯里第一个比 cur_fok 更宽的档；已经到顶则 None。
+    c = int(cur_fok)
+    for fok, emit, fw in FOK_LADDER:
+        if int(fok) > c:
+            return fok, emit, fw
+    return None
 # ext4：素数池 77383#、fOK 上限 5988285455（= 77384^2 - 1）
 # PR 字面量比 ext2 大 12.7 KB，**20 块装不下 1 MB**，所以 ext4 只用于
 # 拆成 10 块（nb=10）的节点，由 plan 里的 nb/fok/emit 指定。
@@ -169,21 +186,27 @@ def main():
     if not st.get('certs_done'):
         t0 = time.time()
         blocks = list(range(B0, B0 + NB))
-        for attempt in (0, 1):
+        for attempt in range(len(FOK_LADDER) + 1):
             try:
                 with ThreadPoolExecutor(max_workers=WORKERS) as ex:
                     for msg in ex.map(block_job, blocks):
                         log(msg)
                 break
             except RuntimeError as e:
-                # 已经是宽池模板（ext4/ext5/ext6）时再退回 ext3 会更窄 —— 直接报错
-                WIDE_EMITS = ('ext4', 'ext5', 'ext6')
-                if ('no restorable q' not in str(e) or attempt == 1
-                        or any(w in EMIT for w in WIDE_EMITS)):
+                # 只有「覆盖洞」才自愈：换一个更宽的证书池 + 对应框架重跑本 chunk。
+                # 阶梯到顶（ext7）仍是洞 -> 报错，那属于记录布局层面的问题，
+                # 靠放宽 fr 上限解决不了。
+                if 'no restorable q' not in str(e):
                     raise
-                log('出现覆盖洞：放宽 fr 上限到 %s 并切 ext6 模板重跑' % WIDE_FOK)
-                EXT_FOK = WIDE_FOK
-                EMIT = WIDE_EMIT
+                nxt = next_rung(EXT_FOK)
+                if nxt is None or attempt >= len(FOK_LADDER):
+                    raise
+                fok, emit, fw = nxt
+                log('出现覆盖洞：放宽 fr 上限到 %s（框架 %s）并重跑本 chunk'
+                    % (fok, fw))
+                EXT_FOK = fok
+                EMIT = emit
+                IMPORT_FW = fw
                 for B in blocks:
                     for suf in ('_walk23.json', '_packed.json'):
                         pp = os.path.join(WD, 'p2m_block_%d%s' % (B, suf))
