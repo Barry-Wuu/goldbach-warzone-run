@@ -1,127 +1,22 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""生成 20 块紧凑布局 solution（hex 字面量，无内核解码器）——ext3 框架版。
+"""ext3 打包入口（blockOK 复用式 + 索引式分派）。
 
-与 emit_cover20_tight_ext2.py 的唯一区别：使用 p2m_tpl_ext3.lean
-（PR 池 42112#、fOK 上限 1773504768 = 42113^2 - 1），
-可覆盖 q-1 含 > 1.35e9 素因子的偶数（ext2 在这类块上会留下覆盖洞）。
+ext3 = 中档（PR 池 42112#、fOK 1773504768），救 q-1 含 > 1.35e9 素因子的偶数。
+默认 import 共享定义 RSFrame_lib，理由同 ext2（证明体与 ext2 逐字节相同）。
 
-布局：d13 + a1 + k2 + R23 + k*(f15 + e4)
-  base 39 bit，pair 19 bit
+实现统一在 emit_cover20_tight_idx.py：
+  * 块数据收进 DS / PEOFFS / MES / FUELS 四个列表，块检查 blkOK i；
+  * 策略（inv_init -> seg_sound -> fin_sound）只写一份：blockOK_cov；
+  * cov 用算术块号 i = (n - LO) / 10^6 一次定位 + interval_cases 选块，
+    不再写 20 路 by_cases 分派（平台实测 ACCEPTED）。
+
+用法: python emit_cover20_tight_ext3.py <B0>    （P2M_NB 由 plan 传）
 """
-import json, os, sys
+import os
+import runpy
 
-WD = os.path.dirname(os.path.abspath(__file__)) + '/'
-B0 = int(sys.argv[1]) if len(sys.argv) > 1 else 52905000
-NB = 20
-TPL = os.environ.get('P2M_TPL', 'p2m_tpl_ext3.lean')
-
-
-def strip_comments(text):
-    out = []
-    i, n = 0, len(text)
-    while i < n:
-        if text.startswith('/-', i):
-            j = text.find('-/', i + 2)
-            i = n if j < 0 else j + 2
-        elif text.startswith('--', i):
-            j = text.find('\n', i)
-            i = n if j < 0 else j
-        else:
-            out.append(text[i])
-            i += 1
-    return ''.join(out)
-
-
-src = open(WD + TPL, encoding='utf-8').read()
-L = strip_comments(src).split('\n')
-L = [l.rstrip() for l in L if l.strip()]
-end_rs = next(i for i, l in enumerate(L) if l.strip() == 'end RSFrame')
-framework = '\n'.join(L[:end_rs + 1])
-
-old_pairs = '''def pairs : ℕ → ℕ → List (ℕ × ℕ)
-  | 0, _ => []
-  | k + 1, G => (Nat.land G 8388607, Nat.land (Nat.shiftRight G 23) 31) ::
-      pairs k (Nat.shiftRight G 28)'''
-new_pairs = '''def pairs : ℕ → ℕ → List (ℕ × ℕ)
-  | 0, _ => []
-  | k + 1, G => (Nat.land G 32767, Nat.land (Nat.shiftRight G 15) 15) ::
-      pairs k (Nat.shiftRight G 19)'''
-assert old_pairs in framework
-framework = framework.replace(old_pairs, new_pairs, 1)
-
-old_seg = '''      (stepOK start pos M (Nat.land G 16383) (Nat.sub (Nat.add pos (Nat.land G 16383)) 3)
-          (Nat.add 2 (Nat.land (Nat.shiftRight G 14) 1)) (Nat.land (Nat.shiftRight G 17) 8388607)
-          (pairs (Nat.land (Nat.shiftRight G 15) 3) (Nat.shiftRight G 40)) &&
-        seg start pe Me (Nat.add pos (Nat.land G 16383))
-          (Nat.lor (Nat.shiftRight M (Nat.land G 16383)) SPM3)
-          (Nat.shiftRight (Nat.shiftRight G 40) (Nat.mul 28 (Nat.land (Nat.shiftRight G 15) 3)) :: l) f)'''
-new_seg = '''      (stepOK start pos M (Nat.land G 8191) (Nat.sub (Nat.add pos (Nat.land G 8191)) 3)
-          (Nat.add 2 (Nat.land (Nat.shiftRight G 13) 1)) (Nat.land (Nat.shiftRight G 16) 8388607)
-          (pairs (Nat.land (Nat.shiftRight G 14) 3) (Nat.shiftRight G 39)) &&
-        seg start pe Me (Nat.add pos (Nat.land G 8191))
-          (Nat.lor (Nat.shiftRight M (Nat.land G 8191)) SPM3)
-          (Nat.shiftRight (Nat.shiftRight G 39) (Nat.mul 19 (Nat.land (Nat.shiftRight G 14) 3)) :: l) f)'''
-assert old_seg in framework
-framework = framework.replace(old_seg, new_seg, 1)
-framework = framework.replace(
-    'set_option autoImplicit false',
-    'set_option autoImplicit false\nset_option maxHeartbeats 80000000\n'
-    'set_option maxRecDepth 1000000', 1)
-
-blocks = [json.load(open(WD + 'p2m_block_%d_packed.json' % B, encoding='utf-8'))
-          for B in range(B0, B0 + NB)]
-
-out = ['namespace RSData', '']
-for i, P in enumerate(blocks):
-    start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
-    Me, fuel = P['finalM'], P['fuel']
-    ch = P['chunks']
-    out.append('def D%d : List Nat := [%s]' % (i, ','.join('0x' + c for c in ch)))
-    out.append('theorem S%d : RSFrame.seg %d %d %s %d 0x0 D%d %d = true := by decide +kernel'
-               % (i, start, pe, Me, pos0, i, fuel))
-    out.append('theorem F%d : RSFrame.finOK %d %d %d %s = true := by decide +kernel'
-               % (i, start, end, pe, Me))
-    out.append('')
-
-out.append('theorem cov : ∀ n, %d ≤ n → n < %d → n %% 2 = 0 → RSFrame.Cov n := by'
-           % (B0 * 1000000, (B0 + NB) * 1000000))
-out.append('  intro n hn1 hn2 hn3')
-# 去点扁平（平台实测 ACCEPTED）：by_cases 链去掉 bullet ·，全部 2 空格同级。
-# tactic 默认应用到第一个目标，exact/have 逐个消耗：每个 by_cases 把 else 分支
-# 分成两个，紧接的 hI/hS/fin 解决 then 分支，下一个 by_cases 继续处理剩余 else。
-for i, P in enumerate(blocks):
-    start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
-    hI = ('have hI%d : RSFrame.Inv %d %d 0 := RSFrame.inv_init %d %d (by norm_num) (by norm_num)'
-          % (i, start, pos0, start, pos0))
-    hS = 'have hS%d := RSFrame.seg_sound _ _ _ _ _ _ _ S%d hI%d' % (i, i, i)
-    fin = 'exact RSFrame.fin_sound _ _ _ _ F%d hS%d n (by omega) (by omega) hn3' % (i, i)
-    if i < NB - 1:
-        out.append('  by_cases hb%d : n < %d' % (i, end))
-    out.append('  ' + hI)
-    out.append('  ' + hS)
-    out.append('  ' + fin)
-out += ['', 'end RSData', '']
-
-STMT = """(b : Nat) (hb : b < 400000001)
-    (hlo : %d <= b) (hhi : b < %d) :
-    forall (n : Nat), Membership.mem ((Finset.Icc (max 4 (b * 1000000))
-      (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1))).filter (fun n => Even n)) n ->
-      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\\
-        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)
-          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\
-        n = p + q""" % (B0, B0 + NB)
-out.append('theorem solution %s := by' % STMT)
-out.append('  exact RSFrame.block_of_cov %d %d RSData.cov b hb hlo hhi' % (B0, B0 + NB))
-out.append('')
-
-body = framework + chr(10) + chr(10).join(out)
-# 自检：命题里的 /\ 必须是「反斜杠 + 换行」，
-# 否则 Python 里 '\' + 换行 会被当成续行，Lean 命题会被拼成一行而 CE。
-assert 'Nat.Prime) p /' + chr(92) + chr(10) in body, 'statement /\\ broken'
-assert '20000000) q /' + chr(92) + chr(10) in body, 'statement /\\ broken'
-path = WD + 'p2m_sol_chunk_%d.lean' % B0
-open(path, 'w', encoding='utf-8').write(body)
-nb = len(body.encode('utf-8'))
-print('wrote', path)
-print('template %s | chars %d | bytes %d (%.1f KB) | %s'
-      % (TPL, len(body), nb, nb / 1024, 'OK' if nb <= 1048576 else 'OVER by %d' % (nb - 1048576)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.environ.setdefault('P2M_TPL', 'p2m_tpl_ext3.lean')
+os.environ.setdefault('P2M_IMPORT_FRAMEWORK', 'RSFrame_lib')
+runpy.run_path(os.path.join(HERE, 'emit_cover20_tight_idx.py'), run_name='__main__')

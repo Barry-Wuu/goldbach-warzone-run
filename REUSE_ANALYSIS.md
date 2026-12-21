@@ -78,18 +78,34 @@ exact blockOK_cov _ _ _ _ _ B0 n (by omega) (by omega) hn3
 **结论：策略复用已经做尽（3.6%），再压分派也只 0.2%；四亿块的密度杠杆在编码方式
 （GoldbachBatch 约 5 倍），不在策略写法。**
 
-## 6. 各档位现状（origin/main @ e426ca3）
+## 6. 回灌结果（2026-12-21 已落地并推送）
 
-| 发射器 | 形态 | 共享框架 import |
-|---|---|---|
-| ext2 | 旧式 S/F | 否（窄框架内联，体积本来够） |
-| ext3 | 旧式 S/F | 否（同上） |
-| ext4 | 旧式 S/F | 是（可 env 切换） |
-| ext5 | 旧式 S/F | 否 |
-| ext6 | **blockOK 复用式** | 是（默认 RSFrame_lib） |
+统一到新发射器 `emit_cover20_tight_idx.py`，ext2/ext3/ext4/ext5/ext6 变成薄包装
+（各自只设 P2M_TPL / P2M_IMPORT_FRAMEWORK，调用同一个实现）。
 
-**可执行的下一步**：把 blockOK 复用式回灌 ext2/ext3/ext4/ext5，
-每档位从 20 块/节点提到 21 块/节点。
+| 档位 | 旧式字节 | 新式字节 | 省 |
+|---|---|---|---|
+| ext2 | 1 038 270 | 1 002 603（inline）/ 963 770（import） | 35 667 / 74 500 |
+| ext3 | 1 040 209 | 1 004 542（inline）/ 963 770（import） | 35 667 / 76 439 |
+| ext4 | 965 470 | 963 770 | 1 700 |
+| ext5 | 965 470 | 963 770 | 1 700 |
+| ext6 | 965 470 | 963 770 | 1 700 |
+
+（ext2/ext3 的 35 667 B 来自 blockOK 复用式；1 700 B 来自索引式分派。
+inline 与 import 两种形态都在：P2M_IMPORT_FRAMEWORK=inline 可回退。）
+
+**关键发现：走共享定义 RSFrame_lib 之后，五个档位发出的证明体逐字节相同**
+（md5 f47fcab5e966bedde8e55df531897626）——因为块数据与档位无关（同一个打包器
+p2m_pack_tight23.py + 同一套 15-bit seg 编码），档位只体现在「阶梯能覆盖哪些块」，
+而 RSFrame_lib 是最宽阶梯。于是**一次平台验证覆盖全部档位**。
+
+平台验证：试验节点 MCodeTest.idx_probe（tid c9a0bc72-0902-5b09-ba6c-09b5cdf87a24），
+submission 65eeb84f-7f19-4b8b-952d-99d7ca50cd60 -> **ACCEPTED**。
+
+**下一步（块密度）**：import 形态 20 块 = 963 770 B，每块边际 48 534 B，
+21 块 = 1 012 304 B <= 1 048 576 **合规**（22 块超 12 262 B）。
+把 CI 的每 chunk 块数从 20 提到 21 就是 +5% 密度（会改变 chunk 的块区间映射，
+需连 plan 一起改）。
 
 ## 7. 顺带核实的两点
 
@@ -99,3 +115,19 @@ exact blockOK_cov _ _ _ _ _ B0 n (by omega) (by omega) hn3
   共享定义 `RSFrame_lib`（最宽档的阶梯是各档位的超集），类型上兼容。
 * 抓取 GitHub 时 `git fetch` 报 `gnutls_handshake() failed`：是 HTTP/2 的 TLS
   握手问题，加 `-c http.version=HTTP/1.1` 即可。
+
+## 8. 这一轮踩到的四个坑（都是真错，改前必看）
+
+1. **巨型 decide 会把平台 REPL 拖爆**：把 20 块合进**一条**
+   `theorem allOK : ... := by decide +kernel`（一条 goal 里做 20 次重活）
+   -> 平台报 `ERROR Failed to parse REPL output`（stdout/stderr 全空），
+   不是 Lean 报错。改成「20 条轻量 B{i} + interval_cases 展开」就 ACCEPTED。
+2. **import 必须排在文件最前**：`import Mathlib.Tactic.IntervalCases` 写在
+   set_option 之后 -> `invalid 'import' command, it must be used in the beginning
+   of the file`。
+3. **`blockOK` 属于 RSData，不在框架里**：框架（RSFrame_lib）只给
+   seg / finOK / Cov / inv_init / seg_sound / fin_sound / block_of_cov；
+   `def blockOK` 得自己写（抄 ext6 的那 3 行）。写错位置 -> Unknown identifier。
+4. **omega 不认 List 的成员**：`allOK _ (by omega)` 证不出
+   `x ∈ List.range 20`；要用已得的 `hi : x < 20` 配 `simpa` 改写。
+   另外 omega **支持** Nat 的 `/` 和 `%`（算术块号定位靠它）。
