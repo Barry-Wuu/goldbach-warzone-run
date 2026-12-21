@@ -51,3 +51,78 @@ grp22 (range_1, blocks 53840000-53879999) 全部 3 个 part 扫描结果：
 - bootstrap：`p2m_bootstrap_grp22_s70s76.py`
 - Kaggle 生成：`gen_grp22_kaggle_fleet.py` + `kaggle_fleet/grp22_shard{0..4}of5/`
 - CI workflow：`kaggle-fleet.yml`（拉 20 核）、`chunks-grp22-s70s76.yml`（算证书）
+
+---
+
+## 2026-12-21 收官记录：s70 / s76 已 Proved
+
+### 战区最终状态
+
+| 节点 | tid | 状态 |
+|---|---|---|
+| 50 个 chunk（k3001-k3050） | 见 plan | **50/50 Proved** |
+| link s70 | `29a0ecdb-35c0-5248-b24f-c178c9f99a8b` | **Proved** |
+| link s76 | `a95a420f-4901-5133-8974-2d1c682c45d8` | **Proved** |
+| 父 part_4_grp22 | `29792432-0b51-57eb-9a37-f8145e9dd212` | **Proved**（80/80 link 全绿） |
+
+part_2 / part_3 / part_4 三个 grp22 父节点均 Proved —— **53840000-53879999 全区间收官**。
+
+> 修正一处旧记录：先前文档把 part_4 父节点写成 `643339df-...`，
+> 那其实是 **part_3** 的父节点（区间 52840000-52880000）。
+> part_4 的父节点是 `29792432-0b51-57eb-9a37-f8145e9dd212`（区间 53840000-53880000）。
+
+### 失败根因（重要，与平台/框架无关）
+
+run `50790274815` / `50798610187` 各挂 1 个 chunk：
+- k3017：块 **53874831**，洞 209339
+- k3043：块 **53877852**，洞 224579
+
+报错都是 `no restorable q for hole N` —— 即**洞所在的 n 找不到任何带证书的 q**。
+
+根因不是数学上无解，而是**生成侧把证书池卡窄了**：
+
+- 平台共享框架 `Definitions.Def_RSFrame_lib` 的 fOK 上限本来就是
+  **15425888400**（= 124200# ，ext6 宽度），Lean 侧能验 fr 到这个上限；
+- 但 `p2m_chunk_pipeline_fast.py` 的默认 `P2M_FOK=1350048048`（= 36743#）
+  把**生成侧**的 fr 限死在 1.35e9 —— Lean 侧本来能验的证书，生成时自己先拒了。
+- 坏块的洞恰好需要 fr ≈ 1.98e9（如 q=53874831415007，fr=1980546703），
+  于是生成侧拿不出证书 → 洞补不上。
+- 流水线的自动回退档是 ext3（1773504768），**仍然不够**（1.77e9 < 1.98e9），
+  所以两次 run 都在同一处失败。
+
+### 修复
+
+1. `p2m_chunk_pipeline_fast.py`：默认档从 ext2/1350048048 改为 **ext6/15425888400**，
+   覆盖洞回退档 ext3 → **ext6**（ext6 已是平台框架的最宽档；ext7=24869920803
+   需要配套框架 `RSFrame_ext7`，尚未接进回退链）。
+2. `chunk_plan_grp22_s70s76.json`：给 k3017 / k3043 显式写
+   `fok=15425888400`、`emit=emit_cover20_tight_ext6.py`。
+3. CI run `50801130724`：**50/50 job 全绿**，两个坏块 chunk 重新生成后 ACCEPTED。
+
+### 顺带确认的两件事
+
+- **emitter 的模板选择在 import 形态下毫无影响**：ext2 与 ext6 emitter 对同一份
+  打包数据生成的 solution **逐字节相同**（881 316 B）——因为框架是
+  `import Definitions.Def_RSFrame_lib` 进来的，模板里的 fOK / PR 界不参与。
+- **20 块 + 宽池的解体积 860.7 KB**（881 316 B / 1 048 576 B = 84%），
+  宽池不比窄池大 —— 因为记录数（|Q|≈3600）由走位几何决定，与证书池宽窄无关。
+  宽池只是让更多 q 拿到证书，洞自然消失。
+
+### link 收官手法（可复用）
+
+link 节点（500 块）的证明 = import 25 个已证 chunk 定理 + 扁平 `by_cases` 分派：
+
+```lean
+import Mathlib
+import Definitions.Def_GoldbachSieve
+import Theorems.Thm_Richstein2001_segmented_sieve_block_witnesses_chunk_1_range_1_part_4_grp22_k3001
+... (25 条)
+theorem solution (b : Nat) (hb : b < 400000001)
+    (hlo : 53874500 <= b) (hhi : b < 53875000) : ... := by
+  by_cases hk0 : b < 53874520
+  exact Richstein2001....k3001 b hb (by omega) hk0
+  ...
+```
+
+脚本：`/workspace/.work/cert/mk_link_sketch.py`（先查 25 个 chunk 全 Proved 才提交）。
+s76 秒过 ACCEPTED，s70 稍慢也 ACCEPTED。
