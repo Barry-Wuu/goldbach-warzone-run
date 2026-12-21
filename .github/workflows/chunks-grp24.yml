@@ -1,0 +1,44 @@
+name: chunks-grp24
+
+# grp24 part_4 收尾：只剩 6 个 chunk 证书未出（其余 694 个 chunk 已 Proved），
+# 外加 grp23 part_3 的 4 个尾巴。chunk 证完后由 close-links 流程补 link 归约。
+on:
+  workflow_dispatch:
+
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        chunk: [grp24_p4_k0034, grp24_p4_k0102, grp24_p4_k0501, grp24_p4_k0519,
+                grp24_p4_k0534, grp24_p4_k0538,
+                grp23_p3_k1282, grp23_p3_k1283, grp23_p3_k1284, grp23_p3_k1285]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy six
+
+      - name: Close chunk ${{ matrix.chunk }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_PLAN: chunk_plan_grp24.json
+          P2M_NOWAIT: '1'
+          P2M_WAIT_SEC: '0'
+        run: |
+          python p2m_chunk_pipeline_fast.py "${{ matrix.chunk }}" 4
+
+      - name: Upload state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-${{ matrix.chunk }}
+          path: state/
+          if-no-files-found: ignore
