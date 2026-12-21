@@ -24,6 +24,15 @@ RAW_FW = os.environ.get('P2M_IMPORT_FRAMEWORK', '')
 IMPORT_FW = ('' if RAW_FW.strip().lower() in ('inline', 'none', 'off')
              else (RAW_FW.strip() or 'RSFrame_lib'))
 RUN5 = os.environ.get('P2M_RUN5', '').strip().lower() in ('1', 'true', 'on', 'yes')
+# 「一百万」这个数在证明体里到处出现，统一收敛成一个单字母常量（默认 C := 10^6）。
+# 空串 = 退回裸字面量 1000000。
+MC = os.environ.get('P2M_MILLION_CONST', 'C').strip()
+# 常量的写法：abbrev（elaboration 期展开 -> omega 看到的是字面量，线性可算）
+# 还是 def（不展开 -> omega 里 b*C 是非线性，证不出）。默认 abbrev。
+MC_KIND = os.environ.get('P2M_MILLION_KIND', 'abbrev').strip().lower()
+# 解法陈述（theorem solution）是否也用常量；命题的 formal_statement 通常写的是
+# 字面量，平台按 defeq 比对，实测可接受 —— 但留开关方便回退。
+C_IN_STMT = os.environ.get('P2M_C_IN_STMT', '1').strip().lower() not in ('0', 'no', 'off')
 assert DISPATCH in ('index', 'bycases')
 
 
@@ -83,6 +92,12 @@ blocks = [json.load(open(WD + 'p2m_block_%d_packed.json' % B, encoding='utf-8'))
           for B in range(B0, B0 + NB)]
 LO = B0 * 1000000
 HI = (B0 + NB) * 1000000
+UNIT = MC if MC else '1000000'
+
+
+def scale(k):
+    """k 个块 -> n 区间的左端表达式：'52129440 * C'（比 14 位字面量干净）。"""
+    return ('%d * %s' % (k, MC)) if MC else str(k * 1000000)
 
 
 def me_expr(P):
@@ -95,7 +110,19 @@ def me_expr(P):
     return '(%s * 16 ^ %d + run5 %d)' % ('0x' + prefix, k, k)
 
 
-out = ['namespace RSData']
+out = []
+if MC:
+    # C 放在 namespace 之外：RSData 里的定义和顶层的 theorem solution 都能看到它。
+    # abbrev / def 都行：真正让 omega 线性的是下面的 C_eq（见各处 simp only [C_eq]）。
+    out.append('%s %s : Nat := 10 ^ 6' % ('abbrev' if MC_KIND == 'abbrev' else 'def', MC))
+    # omega 只认线性表达式：b * C 是非线性（乘了个不透明原子），
+    # 所以给它一条 C = 10^6 的数值事实，用 simp only [C_eq] 把 C 摊平成字面量。
+    out.append('theorem C_eq : %s = @@M@@ := rfl' % MC)
+    # 区间端点同理：块号 * C 摊平成绝对值，omega 的除法偏移量必须是字面量
+    # （写成 52129440 * 1000000 这种「两个字面量相乘」会让 omega 递归爆掉）。
+    out.append('theorem LO_eq : %d * %s = %d := by decide' % (B0, MC, LO))
+    out.append('theorem HI_eq : %d * %s = %d := by decide' % (B0 + NB, MC, HI))
+out.append('namespace RSData')
 if RUN5:
     out += [
         'def run5 : Nat → Nat',
@@ -123,8 +150,10 @@ out += [
     '    (h : blockOK b peOff Me fuel d = true) :',
     '    ∀ n, b * 1000000 ≤ n → n < b * 1000000 + 1000000 → n % 2 = 0 → RSFrame.Cov n := by',
     '  simp only [blockOK, Bool.and_eq_true] at h',
-    '  have hI : RSFrame.Inv (b * 1000000) (b * 1000000 - 8192) 0 :=',
-    '    RSFrame.inv_init _ _ (by omega) (by omega)',
+    ('  -- omega 只认线性表达式：先把 C 摊平成数值（C_eq 在文件头）' if MC else ''),
+    '  have hI : RSFrame.Inv (b * 1000000) (b * 1000000 - 8192) 0 := by',
+    '    simp only [C_eq]',
+    '    exact RSFrame.inv_init _ _ (by omega) (by omega)',
     '  exact RSFrame.fin_sound (b * 1000000) (b * 1000000 + 1000000) (b * 1000000 + peOff) Me h.2',
     '    (RSFrame.seg_sound (b * 1000000) (b * 1000000 + peOff) Me fuel (b * 1000000 - 8192) 0 d h.1 hI)',
 ]
@@ -135,12 +164,21 @@ if DISPATCH == 'index':
     # （把 20 块合进**一条** decide +kernel 会把平台 REPL 拖爆，实测 ERROR）
     for i in range(NB):
         out.append('theorem B%d : blkOK %d = true := by decide +kernel' % (i, i))
-    out.append('theorem cov : ∀ n, %d ≤ n → n < %d → n %% 2 = 0 → RSFrame.Cov n := by' % (LO, HI))
+    out.append('theorem cov : ∀ n, %s ≤ n → n < %s → n %% 2 = 0 → RSFrame.Cov n := by'
+               % (scale(B0), scale(B0 + NB)))
     out.append('  intro n hn1 hn2 hn3')
-    out.append('  let i : Nat := (n - %d) / 1000000' % LO)
+    # 假设先摊平成绝对值：omega 的除法偏移量必须是字面量
+    out.append("  have hn1' : %d ≤ n := by simpa only [LO_eq] using hn1" % LO)
+    out.append("  have hn2' : n < %d := by simpa only [HI_eq] using hn2" % HI)
+    # 把 C 形式的旧假设清掉：omega 看到 52129440 * C 这种「变量乘不透明原子」
+    # 的非线性乘积会递归爆掉，只留摊平后的数值假设。
+    out.append('  clear hn1 hn2')
+    # let 的除数保持**数值**：simp 不会展开 let 里的 C，omega 也就看不到它；
+    # 而下面两个目标里显式写 C 是可以的（simp only [C_eq] 会在 omega 前摊平）。
+    out.append('  let i : Nat := (n - %d) / @@M@@' % LO)
     out.append('  have hi : i < %d := by omega' % NB)
-    out.append('  have hb1 : (%d + i) * 1000000 ≤ n := by omega' % B0)
-    out.append('  have hb2 : n < (%d + i) * 1000000 + 1000000 := by omega' % B0)
+    out.append('  have hb1 : (%d + i) * %s ≤ n := by simp only [C_eq]; omega' % (B0, MC))
+    out.append('  have hb2 : n < (%d + i) * %s + %s := by simp only [C_eq]; omega' % (B0, MC, MC))
     out.append('  have hok : blkOK i = true := by')
     out.append('    interval_cases i')
     out.append('    all_goals simp [' + ', '.join('B%d' % i for i in range(NB)) + ']')
@@ -150,7 +188,8 @@ else:
     # 传统 20 路 by_cases 分派（对照 / 回退）：每块一条极短的核验
     for i in range(NB):
         out.append('theorem B%d : blkOK %d = true := by decide +kernel' % (i, i))
-    out.append('theorem cov : ∀ n, %d ≤ n → n < %d → n %% 2 = 0 → RSFrame.Cov n := by' % (LO, HI))
+    out.append('theorem cov : ∀ n, %s ≤ n → n < %s → n %% 2 = 0 → RSFrame.Cov n := by'
+               % (scale(B0), scale(B0 + NB)))
     out.append('  intro n hn1 hn2 hn3')
     for i, P in enumerate(blocks):
         if i < NB - 1:
@@ -158,6 +197,7 @@ else:
         out.append('  exact blockOK_cov (%d + %d) (PEOFFS.getD %d 0) (MES.getD %d 0) (FUELS.getD %d 0) (DS.getD %d [])' % (B0, i, i, i, i, i))
         out.append('    B%d n (by omega) (by omega) hn3' % i)
 out.append('end RSData')
+rsdata_end = len(out)
 
 STMT = """(b : Nat) (hb : b < 400000001)
     (hlo : %d <= b) (hhi : b < %d) :
@@ -170,6 +210,16 @@ STMT = """(b : Nat) (hb : b < 400000001)
 out.append('theorem solution %s := by' % STMT)
 out.append('  exact RSFrame.block_of_cov %d %d RSData.cov b hb hlo hhi' % (B0, B0 + NB))
 out.append('')
+
+if MC:
+    # 把我们自己写的行里的 1000000 统一换成常量。
+    # **DS / MES 两行是 hex 数据**，里面可能恰好出现 "1000000" 这串字符，
+    # 绝不能碰；所以逐行白名单替换，不做整文件文本替换。
+    out = [(l if l.startswith(('def DS :', 'def MES :'))
+            else (l.replace('1000000', MC) if (C_IN_STMT or i < rsdata_end) else l))
+           for i, l in enumerate(out)]
+    # @@M@@ 是「这个数本身」的占位：omega 需要看到字面量，不能被换成 C
+    out = [l.replace('@@M@@', '1000000') for l in out]
 
 if IMPORT_FW:
     # import 形态下 set_option 必须**写在 solution 自己身上**：框架里的 set_option

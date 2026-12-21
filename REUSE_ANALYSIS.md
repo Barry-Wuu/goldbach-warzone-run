@@ -131,3 +131,44 @@ submission 65eeb84f-7f19-4b8b-952d-99d7ca50cd60 -> **ACCEPTED**。
 4. **omega 不认 List 的成员**：`allOK _ (by omega)` 证不出
    `x ∈ List.range 20`；要用已得的 `hi : x < 20` 配 `simpa` 改写。
    另外 omega **支持** Nat 的 `/` 和 `%`（算术块号定位靠它）。
+
+## 9. 文雅写法：单字母常量 `C := 10^6`
+
+正文里的 `1000000` 全部收敛到一个单字母常量：
+
+```lean
+abbrev C : Nat := 10 ^ 6
+theorem C_eq  : C = 1000000 := rfl
+theorem LO_eq : 52129440 * C = 52129440000000 := by decide
+theorem HI_eq : 52129460 * C = 52129460000000 := by decide
+```
+
+之后 `blockOK` / `blockOK_cov` / `cov` / `theorem solution` 的陈述一律写 `C`，
+例：`RSFrame.seg (b * C) (b * C + peOff) Me (b * C - 8192) 0 d fuel`、
+`∀ n, b * C ≤ n → n < b * C + C → …`。
+
+### 为什么不能「换完就完」——omega 的三条硬约束
+
+omega 只认**线性**表达式，所以：
+
+1. `b * C` 对 omega 是「变量 × 不透明原子」= **非线性**，证不出。
+   `abbrev` 也不行：elaboration 不保证把中间的 C 展开，omega 看到的仍是常量。
+   加 `have hC : C = 1000000` 也不行——omega 只能线性地用它。
+   **结论：陈述层用 C，算术层先摊平**（`simp only [C_eq]` / `simpa only [LO_eq]`）。
+2. 上下文里**残留** C 形式的旧假设会让 omega 递归爆掉：
+   `52129440 * C` 这种非线性乘积留在 context 里 -> `maximum recursion depth has been reached`。
+   摊平之后要 `clear hn1 hn2` 把旧假设清掉。
+3. 除法的**偏移量必须是字面量**：`(n - 52129440 * 1000000) / 1000000`
+   写成「两个字面量相乘」同样会让 omega 递归爆掉，必须写绝对值 52129440000000。
+4. `let` 里的 C simp 不会展开（simp 不做 zeta），所以 `let i := (n - LO) / C`
+   里的除数对 omega 仍是不透明原子 —— **除数那一处只能留数值**，
+   但目标里显式写 C 是可以的（`by simp only [C_eq]; omega`）。
+
+### 平台验证与体积
+
+probe 节点 `MCodeTest.idx_probe`（tid c9a0bc72-0902-5b09-ba6c-09b5cdf87a24），
+submission **f2bc8f97-01db-4145-a8ad-23abc9d296d9** -> **ACCEPTED**。
+
+体积：964 090 B（比纯字面量版 963 770 B 多 320 B —— 多出来的正是三条桥接事实
+和几行 `simp only [C_eq]`；换来的是陈述层的可读性）。
+五个档位依旧逐字节相同（md5 fa64a8893c50824c05ea82a35f8ea3f2）。
