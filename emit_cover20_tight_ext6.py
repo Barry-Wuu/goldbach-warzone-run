@@ -93,7 +93,10 @@ framework = framework.replace(
 blocks = [json.load(open(WD + 'p2m_block_%d_packed.json' % B, encoding='utf-8'))
           for B in range(B0, B0 + NB)]
 
-out = ['namespace RSData', '']
+out = ['namespace RSData']
+# RSData 布局：def 全部放一块（run5 → blockOK → D0..Dn-1），
+# theorem 全部放一块（blockOK_cov → B0..Bn-1 → cov），全文不留空行。
+# Lean 只要求「先定义后引用」，这个顺序满足全部依赖；去空行纯省字节。
 if RUN5:
     # run5 是结构递归（k+1 上的 Nat 递归），kernel 在 decide 时逐层展开：
     # run5 0 = 0, run5 (k+1) = run5 k * 16 + 5，即十六进制 k 个 '5' 的 Nat。
@@ -101,28 +104,28 @@ if RUN5:
         'def run5 : Nat → Nat',
         '  | 0 => 0',
         '  | k + 1 => run5 k * 16 + 5',
-        '',
     ]
 # S/F 合并（在 RSData 里本地定义，不依赖框架版本）：seg 步进检查 + finOK 终检
-# 打包成一个 blockOK 定理，start/pe/Me 等大字面量每块只写一遍（每份证明体
+# 打包成一个 blockOK 定义，start/pe/Me 等大字面量每块只写一遍（每份证明体
 # 多付 ~450B 的定义行，换来 20 块 × ~1.65KB 的重复字面量，净省 ~32KB）。
 out += [
     'def blockOK (start fin pe Me pos0 fuel : Nat) (d : List Nat) : Bool :=',
     '  RSFrame.seg start pe Me pos0 0 d fuel && RSFrame.finOK start fin pe Me',
-    '',
+]
+for i, P in enumerate(blocks):
+    out.append('def D%d : List Nat := [%s]' % (i, ','.join('0x' + c for c in P['chunks'])))
+# ---- theorem 块 ----
+out += [
     'theorem blockOK_cov (start fin pe Me pos0 fuel : Nat) (d : List Nat)',
     '    (h : blockOK start fin pe Me pos0 fuel d = true) (hI : RSFrame.Inv start pos0 0) :',
     '    ∀ n, start ≤ n → n < fin → n % 2 = 0 → RSFrame.Cov n := by',
     '  simp only [blockOK, Bool.and_eq_true] at h',
     '  exact RSFrame.fin_sound start fin pe Me h.2',
     '    (RSFrame.seg_sound start pe Me fuel pos0 0 d h.1 hI)',
-    '',
 ]
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
     Me, fuel = P['finalM'], P['fuel']
-    ch = P['chunks']
-    out.append('def D%d : List Nat := [%s]' % (i, ','.join('0x' + c for c in ch)))
     if RUN5:
         # Me 掩码的 hex 位只取 {0,1,4,5}；尾部是连续 '5' 游程（>800 位），
         # 拆成 0x<prefix> * 16^k + run5 k，让 kernel 求值（表达式恒等于裸 hex）。
@@ -130,12 +133,10 @@ for i, P in enumerate(blocks):
         k = len(mx) - len(mx.rstrip('5'))
         prefix = mx[:len(mx) - k]
         me_expr = '(%s * 16 ^ %d + run5 %d)' % ('0x' + prefix, k, k)
-        out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
-                   % (i, start, end, pe, me_expr, pos0, fuel, i))
     else:
-        out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
-                   % (i, start, end, pe, Me, pos0, fuel, i))
-    out.append('')
+        me_expr = Me
+    out.append('theorem B%d : blockOK %d %d %d %s %d %d D%d = true := by decide +kernel'
+               % (i, start, end, pe, me_expr, pos0, fuel, i))
 
 out.append('theorem cov : ∀ n, ' + str(B0 * 1000000) + ' ≤ n → n < ' + str((B0 + NB) * 1000000) + ' → n % 2 = 0 → RSFrame.Cov n := by')
 out.append('  intro n hn1 hn2 hn3')
@@ -155,7 +156,7 @@ for i, P in enumerate(blocks):
     if i < NB - 1:
         out.append('  by_cases hb%d : n < %d' % (i, end))
     out.append('  ' + fin)
-out += ['', 'end RSData', '']
+out.append('end RSData')
 
 STMT = """(b : Nat) (hb : b < 400000001)
     (hlo : %d <= b) (hhi : b < %d) :
@@ -167,7 +168,6 @@ STMT = """(b : Nat) (hb : b < 400000001)
         n = p + q""" % (B0, B0 + NB)
 out.append('theorem solution %s := by' % STMT)
 out.append('  exact RSFrame.block_of_cov %d %d RSData.cov b hb hlo hhi' % (B0, B0 + NB))
-out.append('')
 
 if IMPORT_FW:
     # framework 已作为 Definition 发布；solution 只 import 它 + 内联 RSData 参数。
