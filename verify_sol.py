@@ -145,6 +145,31 @@ def main():
     for m in re.finditer(r'theorem F(\d+) : RSFrame\.finOK (\d+) (\d+) (\d+) (0x[0-9a-f]+) = true', src):
         i = int(m.group(1))
         fins[i] = (int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5), 16))
+    # 2026-12-21 布局：blockOK 只传块号 b + peOff（内部派生 start=b*1e6、
+    # pos0=start-8192、fin=start+1e6、pe=start+peOff），Me 字段同上两种形式。
+    # 与旧格式（blockOK 后跟 start fin pe Me pos0 fuel D）按 ME 的 0x 前缀
+    # 位置天然互斥，不会误匹配。
+    for m in re.finditer(
+            r'theorem B(\d+) : blockOK (\d+) (\d+) '
+            r'(?:0x([0-9a-f]+)|\(0x([0-9a-f]+) \* 16 \^ (\d+) \+ run5 (\d+)\))'
+            r' (\d+) D(\d+) = true', src):
+        i = int(m.group(1))
+        b0 = int(m.group(2))
+        peOff = int(m.group(3))
+        start = b0 * 1000000
+        pe = start + peOff
+        fin = start + 1000000
+        pos0 = start - 8192
+        if m.group(4) is not None:      # 裸 hex
+            me = int(m.group(4), 16)
+        else:                           # run5 表达式
+            prefix = m.group(5); k = int(m.group(6))
+            run5 = 0
+            for _ in range(k):
+                run5 = run5 * 16 + 5
+            me = int(prefix, 16) * (16 ** k) + run5
+        segs[i] = (start, pe, me, pos0)
+        fins[i] = (start, fin, pe, me)
     # 新版布局：S/F 合并成 blockOK 单定理（start fin pe Me pos0 D_i fuel），
     # 一行同时提供 seg 与 finOK 的回放参数。
     # Me 字段两种形式：裸 hex（0x...) 或 run5 游程压缩
