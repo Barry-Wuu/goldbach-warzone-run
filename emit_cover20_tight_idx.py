@@ -38,6 +38,29 @@ MC = os.environ.get('P2M_MILLION_CONST', 'C').strip()
 MC_KIND = os.environ.get('P2M_MILLION_KIND', 'fn').strip().lower()
 FN = MC_KIND == 'fn'
 BRIDGE = MC if FN else 'C_eq'   # omega 前用来摊平 C 的 simp 引理
+# 文本密度：DS 里每个 chunk 是一个大 Nat。原来写成 0x... 十六进制字面量，
+# 每个字符只带 4 bit；base93 字符串每字符带 log2(93)=6.54 bit，
+# 同样的数据少 39% 的字符。解码器（dec93）写在证明体里，几行就够。
+# P2M_TEXT=b93 开启，hex 保持默认（可回退）。
+TEXT = os.environ.get('P2M_TEXT', 'hex').strip().lower()
+# 数据外置：P2M_DATA=<已发布定义名> 时，块数据从那个 definition 里 import 进来，
+# 证明体只留 4 行别名 —— 数据不再占 solution 文件的 1 MB 预算。
+DATA = os.environ.get('P2M_DATA', '').strip()
+assert TEXT in ('hex', 'b93')
+# 93 个可打印 ASCII：0x20..0x7E 去掉 '"'(0x22) 和 '\\'(0x5C)。
+ALPHA93 = ''.join(chr(c) for c in range(32, 127) if c not in (34, 92))
+assert len(ALPHA93) == 93
+
+
+def b93(n):
+    """Nat -> base93 字符串（高位在前，无前导零）。"""
+    if n == 0:
+        return ALPHA93[0]
+    out = []
+    while n:
+        n, r = divmod(n, 93)
+        out.append(ALPHA93[r])
+    return ''.join(reversed(out))
 
 
 def _atom(x):
@@ -149,12 +172,33 @@ if RUN5:
         '  | k + 1 => run5 k * 16 + 5',
     ]
 # ---- 数据列表 ----
-out.append('def DS : List (List Nat) := [%s]'
-           % ', '.join('[' + ','.join('0x' + c for c in P['chunks']) + ']' for P in blocks))
-out.append('def PEOFFS : List Nat := [%s]'
-           % ', '.join(str(P['pe'] - P['start']) for P in blocks))
-out.append('def MES : List Nat := [%s]' % ', '.join(me_expr(P) for P in blocks))
-out.append('def FUELS : List Nat := [%s]' % ', '.join(str(P['fuel']) for P in blocks))
+if DATA:
+    out += [
+        '-- 块数据来自已发布的共享定义（不占 solution 文件预算）。',
+        'def DS : List (List Nat) := %s.DS' % DATA,
+        'def PEOFFS : List Nat := %s.PEOFFS' % DATA,
+        'def MES : List Nat := %s.MES' % DATA,
+        'def FUELS : List Nat := %s.FUELS' % DATA,
+    ]
+elif TEXT == 'b93':
+    out += [
+        '-- base93 文本编码：把 chunk 的大 Nat 按 93 进制写成可打印 ASCII，',
+        '-- 每字符 log2(93) = 6.54 bit（hex 字面量只有 4 bit/字符）。',
+        'def d93 (c : Char) : Nat := if c.toNat <= 91 then c.toNat - 32 else c.toNat - 33',
+        'def dec93 (s : String) : Nat :=',
+        '  s.toList.foldl (fun (acc : Nat) c => acc * 93 + d93 c) 0',
+    ]
+    out.append('def DS : List (List Nat) := [%s]'
+               % ', '.join('[' + ','.join('dec93 "%s"' % b93(int(c, 16))
+                                           for c in P['chunks']) + ']' for P in blocks))
+else:
+    out.append('def DS : List (List Nat) := [%s]'
+               % ', '.join('[' + ','.join('0x' + c for c in P['chunks']) + ']' for P in blocks))
+if not DATA:
+    out.append('def PEOFFS : List Nat := [%s]'
+               % ', '.join(str(P['pe'] - P['start']) for P in blocks))
+    out.append('def MES : List Nat := [%s]' % ', '.join(me_expr(P) for P in blocks))
+    out.append('def FUELS : List Nat := [%s]' % ', '.join(str(P['fuel']) for P in blocks))
 # ---- 通用块检查：blockOK 属于 RSData（**不在**框架里，框架只给 seg/finOK/Cov 等）----
 out += [
     'def blockOK (b peOff Me fuel : Nat) (d : List Nat) : Bool :=',
@@ -236,6 +280,7 @@ if IMPORT_FW:
     # 属于 Definition 文件，不作用于导入方。index 形态用 interval_cases 展开
     # 20 个 case，默认 heartbeat 可能不够，抬一下。
     body = ('import Definitions.Def_' + IMPORT_FW + chr(10)
+            + (('import Definitions.Def_' + DATA + chr(10)) if DATA else '')
             + ('import Mathlib.Tactic.IntervalCases' + chr(10) if DISPATCH == 'index' else '')
             + 'set_option maxHeartbeats 80000000' + chr(10)
             + 'set_option maxRecDepth 1000000' + chr(10)
