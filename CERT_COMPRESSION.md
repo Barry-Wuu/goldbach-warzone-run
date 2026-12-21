@@ -14,7 +14,7 @@
 | 逐字段熵编码最多再省 ~16%（49.76 → ~42 bit/条） | 见 §2 |
 | 文本密度能省 37.6%（hex → base93），已实现 | 943 083 → 588 302 B |
 | **但 base93 会超时**：运行期解码把核验拖过 300 s | 平台 submission `93162ea2` → ERROR timeout |
-| 数据外置（definition）可行：证明体 943 KB → 3.6 KB | 定义 `WalkH52129440` PUBLISHED，导入解 ACCEPTED（见 §5） |
+| 数据外置（definition）可行：证明体 943 KB → **3.6 KB**，核验 **167 s ACCEPTED** | 定义 `WalkH52129440` PUBLISHED，solution `0156122e`（见 §5） |
 | definition 与 solution 同一个 1 048 576 B 上限 | 4 MB 探针 → FAILED "Source too large for token scanner" |
 | **真正的天花板是 300 s 核验超时** | hex 20 块 ~200 s 通过；b93 20 块（文件更小）超时 |
 | 想再翻倍密度，得砍**每块 kernel 时间**，不是砍字节 | 框架热路径有一处现成的浪费，见 §6 |
@@ -118,15 +118,17 @@ def dec93 (s : String) : Nat := s.toList.foldl (fun (acc : Nat) c => acc * 93 + 
 | 606 KB 数据定义（base93，20 块） | PUBLISHED，< 15 s |
 | 960 708 B 数据定义（hex，20 块） | PUBLISHED，tid `92adf932-e562-5257-aad0-63e2d7fd04e8` |
 | 4 MB 探针定义 | **FAILED**：`Source too large for token scanner: 4194835 bytes (max 1048576)` |
-| 导入定义的 solution（hex 数据） | 3 605 B（vs 943 083 B，**261×**），平台 ACCEPTED |
+| 导入定义的 solution（hex 数据） | 3 605 B（vs 943 083 B，**261×**），**167 s ACCEPTED**（submission `0156122e`） |
 
 即：**1 MB 的文件上限可以靠「多 import 几个定义」绕开**（每个定义 ≤ 1 MB，
 一个 solution 可以 import 多个）。但这只解决**字节**，不解决**时间**。
 
 ## 6. 真正的天花板：300 s 核验超时
 
-- hex 20 块：~190–232 s 通过（仓库记录的裁决 p50 232 s / max 379 s）。
-- b93 20 块：**文件更小**却超时 → 说明决定成败的是 kernel 计算量，不是文件大小。
+- hex 20 块（943 KB 内联）：~190–232 s 通过（仓库记录的裁决 p50 232 s / max 379 s）。
+- **hex 20 块 + 数据外置（3.6 KB 证明体）：167 s ACCEPTED** —— 文件小了 261 倍，时间只差几十秒。
+  → 决定成败的是 **kernel 计算量**，不是文件大小，也不是文件解析。
+- b93 20 块：**文件更小**却超时 → 同上，数据一样，只是多了运行期解码。
 - 300 s ÷ ~10 s/块 ⇒ **单节点最多 ~28 块**（文件上限允许 22–35 块，时间上限更紧）。
 
 ### 6.1 框架热路径里现成的浪费（下一步该动的地方）
@@ -188,3 +190,5 @@ CI 分片 + Kaggle fleet 是另一条要单独算的路。）
 - solution `93162ea2-ac3b-47dc-8362-0e5f1a7c48cb` → ERROR timeout（b93 20 块）
 - solution `5b90d82f-4ed7-4b69-be34-36cc0395df0d` → ERROR timeout（b93 + 定义导入）
 - solution `e65f86cf-a91b-4bed-9682-e04eb637a621` → CE（导入模式重复声明，已修）
+- solution `0156122e-b8ba-4214-80ac-aeb1943be2c2` → **ACCEPTED，167 s**（hex 数据外置，证明体 3 605 B）
+- 4 MB 私有探针定义 `SizeProbe4` → FAILED（scanner 上限 1 048 576 B）
