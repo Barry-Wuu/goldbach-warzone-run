@@ -1,0 +1,52 @@
+name: chunks-grp22-s70s76
+
+# grp22 part_4 开 link s70/s76 的 50 个 chunk 证书（CI 侧算力）。
+# 与 Kaggle 20 核（kaggle-fleet.yml）并行：两边都读同一 plan，
+# 靠平台状态去重（Proved 自动跳过 / 中途被证即 ACCEPTED），不重复提交。
+on:
+  workflow_dispatch:
+
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        chunk: [grp22_k3001, grp22_k3002, grp22_k3003, grp22_k3004, grp22_k3005,
+                grp22_k3006, grp22_k3007, grp22_k3008, grp22_k3009, grp22_k3010,
+                grp22_k3011, grp22_k3012, grp22_k3013, grp22_k3014, grp22_k3015,
+                grp22_k3016, grp22_k3017, grp22_k3018, grp22_k3019, grp22_k3020,
+                grp22_k3021, grp22_k3022, grp22_k3023, grp22_k3024, grp22_k3025,
+                grp22_k3026, grp22_k3027, grp22_k3028, grp22_k3029, grp22_k3030,
+                grp22_k3031, grp22_k3032, grp22_k3033, grp22_k3034, grp22_k3035,
+                grp22_k3036, grp22_k3037, grp22_k3038, grp22_k3039, grp22_k3040,
+                grp22_k3041, grp22_k3042, grp22_k3043, grp22_k3044, grp22_k3045,
+                grp22_k3046, grp22_k3047, grp22_k3048, grp22_k3049, grp22_k3050]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy six
+
+      - name: Close chunk ${{ matrix.chunk }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_PLAN: chunk_plan_grp22_s70s76.json
+          P2M_NOWAIT: '1'
+          P2M_WAIT_SEC: '0'
+        run: |
+          python p2m_chunk_pipeline_fast.py "${{ matrix.chunk }}" 4
+
+      - name: Upload state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-${{ matrix.chunk }}
+          path: state/
+          if-no-files-found: ignore
