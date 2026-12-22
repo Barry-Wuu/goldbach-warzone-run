@@ -2,7 +2,12 @@ name: chunks-grp25-p5
 
 # grp25 part_5（blocks 54960000-54999999）的 chunk 证书舰队（CI 那一路）。
 #
-# 规模：100 片 × max-parallel 20（账号并发上限实测就是 20）。
+# 规模：20 片 × max-parallel 20（账号并发上限实测就是 20）。
+#
+# 片数从 100 降到 20 的原因：GitHub Actions 账号的**并发 job**上限是 20，
+# 100 个 job 排队时会把 20 个槽全占满，别的 workflow（比如拉 Kaggle 会话
+# 输出的取证作业）根本排不上队。改成 20 片 × 每片 100 chunk，队列短、
+# 取证作业能插空，吞吐不变（每片内部串行跑自己那 100 个 chunk）。
 # 切片基于**完整 plan**（p2m_run_shard.py），所以各片互不重叠。
 # P2M_NOWAIT=1：提交完就退出，核验在平台侧跑，不占 runner。
 on:
@@ -17,17 +22,12 @@ concurrency:
 jobs:
   chunk:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       max-parallel: 20
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-               20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
-               38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
-               56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
-               74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91,
-               92, 93, 94, 95, 96, 97, 98, 99]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       - uses: actions/checkout@v4
 
@@ -46,7 +46,7 @@ jobs:
           P2M_WAIT_SEC: '30'
           P2M_WORKERS: '8'
         run: |
-          python p2m_run_shard.py ${{ matrix.shard }} 100
+          python p2m_run_shard.py ${{ matrix.shard }} 20
 
       - name: Upload state
         if: always()
