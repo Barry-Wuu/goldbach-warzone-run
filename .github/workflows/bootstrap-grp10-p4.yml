@@ -2,11 +2,6 @@ name: bootstrap-grp10-p4
 
 on:
   workflow_dispatch:
-    inputs:
-      chunks_per_link:
-        description: 'chunks per link (100 = full, 5 = test)'
-        required: false
-        default: '100'
 
 concurrency:
   group: bootstrap-grp10-p4
@@ -59,12 +54,17 @@ jobs:
       - name: Install deps
         run: pip install sympy
 
-      - name: Bootstrap grp10 part_4
+      - name: Bootstrap 20 link (concurrent)
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python p2m_bootstrap_grp10.py --chunks-per-link ${{ inputs.chunks_per_link }}
+          python p2m_bootstrap_grp10_v2.py links
+
+      - name: Bootstrap chunks (concurrent)
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_bootstrap_grp10_v2.py chunks
 
       - name: Commit created nodes
         if: always()

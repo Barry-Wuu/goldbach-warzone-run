@@ -49,8 +49,8 @@ sys.path.insert(0, WD)
 from p2m_ci_api import g, post
 
 ZONE = os.environ.get('P2M_ZONE', 'grp04')
-PREP = os.environ.get('P2M_PREP', 'p2m_grp04_prep')
-PLAN_NAME = os.environ.get('P2M_PLAN_NAME', 'chunk_plan_grp04.json')
+PREP = os.environ.get('P2M_PREP', 'p2m_grp05_prep')
+PLAN_NAME = os.environ.get('P2M_PLAN_NAME', 'chunk_plan_grp05.json')
 # 半块（10 块）仍出洞时的升级目标：ext5 宽池（池 114031#、fOK 13003297023）
 EXT5_EMIT = 'emit_cover20_tight_ext5.py'
 EXT5_FOK = '13003297023'

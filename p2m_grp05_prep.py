@@ -8,8 +8,8 @@ grp04 收官后接着冲 grp05：父节点
   （= 块 52160000-52199999，40,000 块），但分解树是空的 —— 全新战区。
 
 本脚本：
-  1) 建 80 个 link 节点（s01..s80，每个 500 块）
-  2) 建 2000 个 chunk 节点（k0001..k2000，每个 20 块）
+  1) 只**继承平台已有的 link 节点**（不新建；新建走并发的 p2m_bootstrap_links_conc.py）
+  2) 建 chunk 节点（k0001..k2000，每个 20 块，批量 25/请求）
   3) 平台名字被预留时自动改用 b 变体（grp04 全层 plain 名都被预留）
   4) 回收每个节点的 theorem_id，写出
      all_grp05_ids.json / chunk_plan_grp05.json / grp05_all_links.json /
@@ -17,9 +17,8 @@ grp04 收官后接着冲 grp05：父节点
 
 用法：
   python p2m_grp05_prep.py --dry-run        # 只看现状
-  python p2m_grp05_prep.py --stage links    # 只建 link
   python p2m_grp05_prep.py --stage chunks   # 只建 chunk
-  python p2m_grp05_prep.py                  # 全建（默认）
+  python p2m_grp05_prep.py                  # 默认（link 只回收已有的 + chunk）
 """
 import argparse, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -39,11 +38,11 @@ PARENT_NAME = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_
 PREFIX = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
 PREAMBLE = 'import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Parity'
 TAGS = ['computational-number-theory', 'goldbach', 'richstein', 'sieve']
-# 层级参数可用环境变量覆盖：默认 80 link × 25 chunk × 20 块 = 40000 块（历史战区）。
-# 优化战区（如 part_4 grp17）用 20 link × 100 chunk × 20 块，减少 link 数、树更浅。
+# 层级参数可用环境变量覆盖：默认 20 link × 25 chunk × 20 块（历史战区由 wrapper 显式设参）。
+# 老战区（80 link）的 registry/ng 参数已固化在各自 wrapper 里，这里默认 20 防误用。
 LINK_BLOCKS = int(os.environ.get('P2M_LINK_BLOCKS', '500'))
 CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
-NLINK = int(os.environ.get('P2M_NLINK', '80'))
+NLINK = int(os.environ.get('P2M_NLINK', '20'))
 NCHUNK = int(os.environ.get('P2M_NCHUNK', '25'))
 TOTAL_CHUNK = NLINK * NCHUNK
 BATCH = int(os.environ.get('P2M_BATCH', '25'))
@@ -231,22 +230,6 @@ def collect_tids(names, workers=12):
     return out
 
 
-def ensure_node(name, prob, tag):
-    # 确保节点存在，返回 theorem_id（已存在就直接用）
-    tid = find_tid(name)
-    if tid:
-        return tid
-    jobs, names = submit([prob], tag)
-    if not jobs:
-        return None
-    for _ in range(24):
-        time.sleep(8)
-        tid = find_tid(name)
-        if tid:
-            return tid
-    return None
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dry-run', action='store_true')
@@ -265,28 +248,34 @@ def main():
     except Exception:
         pass
 
-    # ---- link
+    # ---- link：只回收平台已有 link，绝不新建（新建走 p2m_bootstrap_links_conc.py 并发）
     if a.stage in ('all', 'links'):
-        todo = []
+        missing = []
+        adopted = 0
         for s in range(1, NLINK + 1):
-            nm = link_name(s)
-            if nm in links:
+            if links.get('s%02d' % s) or links.get('s%02db' % s):
                 continue
-            todo.append(s)
-        log('link：待建 %d 个' % len(todo))
-        for s in todo:
-            if a.dry_run:
-                continue
-            tid = ensure_node(link_name(s), link_prob(s), 'link s%02d' % s)
+            tid = find_tid(link_name(s))
             if tid:
                 links['s%02d' % s] = tid
-            else:
-                tid = ensure_node(link_name(s, 'b'), link_prob(s, 'b'), 'link s%02d(b)' % s)
-                if tid:
-                    links['s%02db' % s] = tid
-            time.sleep(BATCH_PAUSE)
-        json.dump({k: v for k, v in links.items() if v},
-                  open(LINKS, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+                adopted += 1
+                continue
+            tid = find_tid(link_name(s, 'b'))
+            if tid:
+                links['s%02db' % s] = tid
+                adopted += 1
+                continue
+            missing.append(s)
+        log('link：平台回收 %d 个，缺失 %d 个%s'
+            % (adopted, len(missing),
+               (' -> %s' % ['s%02d' % s for s in missing]) if missing else ''))
+        if missing:
+            log('不新建 link；请用并发脚本：P2M_API_KEY=... python p2m_bootstrap_links_conc.py')
+            if not a.dry_run:
+                raise SystemExit('links missing on platform (no new links created here)')
+        else:
+            json.dump({k: v for k, v in links.items() if v},
+                      open(LINKS, 'w', encoding='utf-8'), indent=1, sort_keys=True)
 
     # ---- chunk
     if a.stage in ('all', 'chunks'):

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""并发建 20 link（p2m_grp05_prep.py --stage links 的并发版）。
+"""并发建 20 link（唯一允许的 link 新建入口；旧版串行 links 阶段已从 prep 移除）。
 
-背景：p2m_grp05_prep.py 的 links 阶段是串行 for 循环（每个 link 等 publish job），
-20 个 link 要跑很久（实测 15s/link → 5 分钟+）。本脚本复用它的
-link_prob/名字/statement/source（保证与平台挂树格式完全一致），改用
-ThreadPoolExecutor 并发提交，每建好一个就落盘 registry（防取消丢失）。
+背景：p2m_grp05_prep.py 旧 links 阶段是串行 for 循环（每个 link 等 publish job），
+20 个 link 要跑很久（实测 15s/link → 5 分钟+），且默认 80 link 结构已淘汰。
+本脚本复用 prep 的 link_prob/名字/statement/source（保证与平台挂树格式完全一致），
+改用 ThreadPoolExecutor 并发提交，每建好一个就落盘 registry（防取消丢失）。
 
 幂等与续跑：
   - registry 里已有 tid 的 link 直接跳过；
