@@ -24,11 +24,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # ---------- GH 线：GitHub Actions 自身算力，20 路并发 ----------
+  # ---------- GH 线：GitHub Actions 自身算力，5 job × 4 路 = 20 核真并行 ----------
+  # 每个 job 独占 4vCPU，跑 4 路（匹配核数），避免 20 路挤在单个 4vCPU runner 上超卖。
   gh-certs:
     if: ${{ github.event.inputs.line == 'gh' || github.event.inputs.line == 'both' || github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,12 +41,13 @@ jobs:
           python-version: '3.12'
       - name: Install deps
         run: pip install numpy requests
-      - name: Run GH cert driver (20 concurrent, grp02)
+      - name: Run GH cert driver (shard ${{ matrix.shard }}/5, 4 concurrent, grp02)
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
           python3 -c "import hashlib,os;print('P2M key sha256[:12] =', hashlib.sha256(os.environ['P2M_API_KEY'].encode()).hexdigest()[:12])"
-          python3 gh_fleet_driver.py --plan chunk_plan_grp02_p5_verify.json --workers 20 --timeout 900
+          python3 gh_fleet_driver.py --plan chunk_plan_grp02_p5_verify.json \
+            --shard ${{ matrix.shard }} --nshard 5 --workers 4 --timeout 900
 
   # ---------- Kaggle 线：5 worker × 4 核 = 20 核，打 grp25 ----------
   kaggle-certs:

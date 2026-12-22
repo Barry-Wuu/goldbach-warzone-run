@@ -38,6 +38,8 @@ def main():
     ap = argparse.ArgumentParser(description='GH Actions 证书驱动（自身算力，20 路并发）')
     ap.add_argument('--plan', required=True, help='chunk plan 文件')
     ap.add_argument('--workers', type=int, default=20, help='并发路数（默认 20）')
+    ap.add_argument('--shard', type=int, default=0, help='matrix 分片编号（0-based）')
+    ap.add_argument('--nshard', type=int, default=1, help='matrix 分片总数（1=不分片）')
     ap.add_argument('--timeout', type=int, default=900, help='单 chunk 超时秒')
     ap.add_argument('--skip-proved', action='store_true', default=True,
                     help='提交前跳过已 Proved 的 chunk（默认开）')
@@ -51,7 +53,11 @@ def main():
 
     d = json.load(open(args.plan, encoding='utf-8'))
     keys = sorted(k for k in d if not k.startswith('__'))
-    log('plan:', args.plan, 'chunk 总数:', len(keys))
+    # matrix 分片：每个 job 只处理 keys[shard::nshard]，避免 20 路挤在 4vCPU 上超卖
+    if args.nshard > 1:
+        keys = keys[args.shard::args.nshard]
+    log('plan:', args.plan, '本片 chunk:', len(keys),
+        '(shard %d/%d)' % (args.shard, args.nshard) if args.nshard > 1 else '')
 
     # 查平台状态，跳过已 Proved（两条线/多次跑不重复）
     todo = keys
