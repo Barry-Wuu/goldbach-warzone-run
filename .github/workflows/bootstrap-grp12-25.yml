@@ -1,0 +1,52 @@
+name: bootstrap-grp12-25
+
+# grp12 / grp25 part_4 补建 chunk 节点（20 块一个节点）。
+# 平台把 k<=2000 的名字预留给 zone 计划，所以新节点用 kbase 指定的高位段
+# （grp12: k20001+，grp25: k22001+）。
+# 平台 publish 队列是**全局串行**的（约 2.5 个节点/分钟），所以并发再高也没用，
+# 本 workflow 每次只建一批（--limit），靠 cron 持续推进；plan 文件每建一个就落盘，
+# 跑挂了/被打断都不丢进度。
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: bootstrap-grp12-25
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy six
+
+      - name: Create chunk nodes
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_bootstrap_link_chunks.py --grp grp12 --part part_4 --base 53440000 \
+            --links 50-80 --kbase 20001 --plan chunk_plan_grp12.json --workers 12 --limit 40 &
+          python p2m_bootstrap_link_chunks.py --grp grp25 --part part_4 --base 53960000 \
+            --links 34,35,36,43,55,56,57,60-80 --kbase 22001 --plan chunk_plan_grp25.json --workers 12 --limit 40 &
+          wait
+
+      - name: Commit plans
+        run: |
+          git config user.name mcode
+          git config user.email mcode@local
+          git add chunk_plan_grp12.json chunk_plan_grp25.json
+          if git diff --cached --quiet; then echo 'no change'; else \
+            git commit -m 'chore(plan): 新建 chunk 节点（grp12/grp25 part_4）' && \
+            git push || (git pull --rebase && git push); fi

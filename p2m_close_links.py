@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""link 归约收口（plan 驱动）：某个 grp/part 下，凡是 25 个 chunk 全部 Proved 的
-link，就把它证掉（import 25 个 chunk 定理 + by_cases 把 b 分派到唯一那个 chunk）。
+"""link 归约收口：某个 grp/part 下，凡是 25 个 chunk 全部 Proved 的 link，
+就把它证掉（import 25 个 chunk 定理 + by_cases 把 b 分派到唯一那个 chunk）。
 
-为什么按 plan 而不是按分解树：link 的分解树是**提交 link 证明时**才建立的，
-从没交过证明的 link（树是空的）就查不到自己的 chunk。plan 里每个 chunk 条目带
-link 标签（sNN），据此可以反查每个 link 的 25 个 chunk。
+chunk 来源有两条路：
+  1) link 的**分解树**（link 交过证明时平台建起来的）—— 最权威；
+  2) **plan**（chunk_plan_*.json 里带 link 标签）—— 兜底，给「从没交过证明、
+     分解树是空」的 link 用（新建的 chunk 节点还没挂进任何树）。
 
 用法:
-    python p2m_close_links.py --plan chunk_plan_grp24.json --grp grp24 --part part_4 \
-        [--submit]
+    python p2m_close_links.py --plan chunk_plan_grp12.json --grp grp12 --part part_4 \
+        [--submit] [--only s48,s49]
 """
 import argparse, json, os, re, sys, time, uuid, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -37,7 +38,7 @@ def scan_links(grp, part):
             m = pat.search(t.get('theorem_name') or '')
             if m:
                 out[int(m.group(1))] = (t.get('theorem_id'), t.get('status'),
-                                        t.get('theorem_name'))
+                                         t.get('theorem_name'))
         if len(ts) < 200:
             break
         off += 200
@@ -51,13 +52,18 @@ def bounds_of(tid):
     return (int(m.group(1)) if m else None, int(m2.group(1)) if m2 else None)
 
 
-def chunk_name(grp, part, k):
-    return '%s.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_k%04d' % (
-        P, part, grp, k)
+def tree(tid):
+    r = g('/theorems/%s/decompositions' % tid)
+    best = []
+    for dec in (r.get('decompositions') or []):
+        ch = [c for c in dec.get('children', []) if c.get('theorem_id')]
+        if len(ch) > len(best):
+            best = ch
+    return best
 
 
 def build_sketch(link_tid, items):
-    """items: [(b0, b1, 定理名, tid)] 已按块区间排序。"""
+    """items: [(b0, b1, 定理名, tid)] 按块区间排序。"""
     lo, hi = bounds_of(link_tid)
     L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
     for _, _, nm, _ in items:
@@ -67,9 +73,9 @@ def build_sketch(link_tid, items):
           '    (hlo : %d <= b) (hhi : b < %d) :' % (lo, hi),
           '    forall (n : Nat), Membership.mem ((Finset.Icc (max 4 (b * 1000000))',
           '      (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1))).filter (fun n => Even n)) n ->',
-          '      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /\\',
+          '      exists (p : Nat), Membership.mem ((Finset.Icc 2 5569).filter Nat.Prime) p /' + chr(92),
           '        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)',
-          '          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\',
+          '          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /' + chr(92),
           '          n = p + q := by']
     n = len(items)
     for i, (b0, b1, nm, _tid) in enumerate(items):
@@ -104,56 +110,70 @@ def submit(tid, path, expl):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--plan', required=True)
+    ap.add_argument('--plan', default='')
     ap.add_argument('--grp', required=True)
     ap.add_argument('--part', required=True)
     ap.add_argument('--submit', action='store_true')
     ap.add_argument('--only', default='')
     a = ap.parse_args()
-    plan = json.load(open(os.path.join(WD, a.plan), encoding='utf-8'))
+    plan = {}
+    if a.plan:
+        pp = os.path.join(WD, a.plan)
+        if os.path.exists(pp):
+            plan = json.load(open(pp, encoding='utf-8'))
     links = scan_links(a.grp, a.part)
     log('%s %s：link %d 个' % (a.grp, a.part, len(links)))
-    # plan -> link -> chunks
     bylink = {}
     for key, v in plan.items():
         if v.get('grp') != a.grp or v.get('part') != a.part:
             continue
         bylink.setdefault(v['link'], []).append((key, v))
     only = set(x.strip() for x in a.only.split(',') if x.strip())
-    stat = {'proved': 0, 'ready': 0, 'wait': 0, 'nochunk': 0}
-    for s in sorted(links):
+    stat = {'proved': 0, 'ready': 0, 'wait': 0, 'nochunks': 0}
+    todo = [s for s in sorted(links) if links[s][1] != 'Proved'
+             and (not only or ('s%02d' % s) in only or str(s) in only)]
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        trees = dict(zip(todo, ex.map(lambda s: tree(links[s][0]), todo)))
+    for s in todo:
         tid, st, name = links[s]
-        if st == 'Proved':
-            stat['proved'] += 1
+        ch = trees[s]
+        src_items = None
+        if ch:
+            with ThreadPoolExecutor(max_workers=12) as ex:
+                sts = list(ex.map(lambda c: g('/theorems/' + c['theorem_id']).get('status'), ch))
+            if all(x == 'Proved' for x in sts):
+                src_items = []
+                for c in ch:
+                    lo, hi = bounds_of(c['theorem_id'])
+                    src_items.append((lo, hi, c.get('theorem_name'), c['theorem_id']))
+        else:
+            pc = bylink.get('s%02d' % s, [])
+            if pc:
+                with ThreadPoolExecutor(max_workers=12) as ex:
+                    sts = list(ex.map(lambda kv: g('/theorems/' + kv[1]['tid']).get('status'), pc))
+                if all(x == 'Proved' for x in sts):
+                    src_items = []
+                    for (key, v) in pc:
+                        lo, hi = bounds_of(v['tid'])
+                        k = int(key.split('_k')[-1])
+                        src_items.append((lo, hi,
+                                          '%s.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_k%04d'
+                                          % (P, a.part, a.grp, k), v['tid']))
+        if not src_items:
+            stat['wait' if ch or bylink.get('s%02d' % s) else 'nochunks'] += 1
             continue
-        if only and name.split('_s')[-1] not in only and str(s) not in only:
-            continue
-        ch = bylink.get('s%02d' % s, [])
-        if not ch:
-            stat['nochunk'] += 1
-            continue
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            sts = list(ex.map(lambda kv: g('/theorems/' + kv[1]['tid']).get('status'), ch))
-        if any(x != 'Proved' for x in sts):
-            stat['wait'] += 1
-            continue
-        items = []
-        for (key, v), cst in zip(ch, sts):
-            lo, hi = bounds_of(v['tid'])
-            k = int(key.split('_k')[-1])
-            items.append((lo, hi, chunk_name(a.grp, a.part, k), v['tid']))
-        items.sort(key=lambda x: (x[0] if x[0] is not None else 0))
-        src, lo, hi = build_sketch(tid, items)
+        src_items.sort(key=lambda x: (x[0] if x[0] is not None else 0))
+        src, lo, hi = build_sketch(tid, src_items)
         out = os.path.join(WD, 'p2m_sketch_%s_%s_s%02d.lean' % (a.grp, a.part, s))
         open(out, 'w', encoding='utf-8').write(src)
         stat['ready'] += 1
-        log('s%02d 就绪（%d chunk，%d bytes）' % (s, len(items), len(src.encode('utf-8'))))
+        log('s%02d 就绪（%d chunk，%d bytes）' % (s, len(src_items), len(src.encode('utf-8'))))
         if not a.submit:
             continue
         expl = ('Reduction sketch for %s %s link s%02d (blocks %d-%d): import the %d chunk '
                 'theorems and dispatch b to the unique chunk covering it by nested '
                 'by_cases; each chunk is a 20-block direct certificate closed by '
-                'RSFrame.block_of_cov.' % (a.grp, a.part, s, lo, hi, len(items)))
+                'RSFrame.block_of_cov.' % (a.grp, a.part, s, lo, hi, len(src_items)))
         try:
             r = submit(tid, out, expl)
             log('  submitted -> %s' % json.dumps(r)[:110])

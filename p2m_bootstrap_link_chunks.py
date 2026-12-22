@@ -129,6 +129,8 @@ def main():
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--kbase', type=int, default=1,
                     help='chunk k 编号起点；平台预留了 k<=2000，必须 >2000')
+    ap.add_argument('--limit', type=int, default=0,
+                    help='本次最多新建多少个 chunk 节点（0=不限）')
     ap.add_argument('--only-missing', action='store_true', default=True)
     a_ = ap.parse_args()
 
@@ -153,6 +155,12 @@ def main():
             k = kbase + (s - 1) * NCHUNK + j
             b0 = a_.base + (s - 1) * LINK_BLOCKS + j * CHUNK
             tasks.append((s, k, b0))
+    # 只做还没建过的（plan 里有的跳过）
+    fresh = [t for t in tasks
+             if ('%s_%s_k%04d' % (a_.grp, a_.part.replace('part_', 'p'), t[1])) not in plan]
+    if a_.limit:
+        fresh = fresh[:a_.limit]
+    tasks = fresh
     log('%s %s：link %d 个 -> chunk %d 个' % (a_.grp, a_.part, len(links), len(tasks)))
 
     done = [0]
@@ -161,6 +169,9 @@ def main():
     def one(task):
         s, k, b0 = task
         key = '%s_%s_k%04d' % (a_.grp, a_.part.replace('part_', 'p'), k)
+        if key in plan:
+            # plan 里已有（上一轮建好的）-> 跳过，保证脚本可重复跑
+            return key
         tname = 'k%04d' % k
         name = prefix + '_' + tname
         full_short = name.split('.', 1)[1]

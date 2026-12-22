@@ -1,0 +1,51 @@
+name: chunks-grp12-25
+
+# grp12 / grp25 part_4 的 chunk 证书舰队：2 个战区 x 20 片 = 40 job，
+# max-parallel 20 => 40 核。每片顺序跑若干 chunk（p2m_run_shard 按 plan 里
+# 未 Proved 的 chunk 切分，已证的自动跳过）。
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: chunks-grp12-25
+  cancel-in-progress: false
+
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        grp: [grp12, grp25]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy six
+
+      - name: Prove chunk shard
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_PLAN: chunk_plan_${{ matrix.grp }}.json
+          P2M_NOWAIT: '1'
+          P2M_WAIT_SEC: '0'
+          P2M_WORKERS: '4'
+        run: |
+          python p2m_run_shard.py ${{ matrix.shard }} 20
+
+      - name: Upload state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-${{ matrix.grp }}-${{ matrix.shard }}
+          path: state/
+          if-no-files-found: ignore
