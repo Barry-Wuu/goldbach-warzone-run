@@ -128,3 +128,35 @@ print(collections.Counter(cf.ThreadPoolExecutor(12).map(f,d)))
 - Kaggle 20 核验证 worker 已 push 运行（commit d15a4d8）。
 - 待确认：证书产出（异步，回看平台 Proved 数）。
 - grp02–grp24 父节点仍 Open，若后续要攻需先 bootstrap 建 chunk（另开工程）。
+
+## 六、仓库转 public + 清除凭证泄露（2026-12-22 21:10）
+
+用户指出：仓库本应 public，因历史泄露 Kaggle 凭证才设 private。转 public 可解锁 public Actions 免费不限量额度（见第四节 gha-runner）。执行了安全清理：
+
+### 泄露排查结果（全历史 blob 精确扫描）
+
+| 凭证类型 | 真实明文 | 说明 |
+|---|---|---|
+| Kaggle token (KGAT_) | 无 | 文档里只有 `KGAT_` 类型说明，无真实值 |
+| GitHub PAT (ghp_) | 无 | `p2m_manifest_check.py` 里的是检测正则 |
+| **P2M key (p2m_eyJ...)** | **有** | 5 个 `kaggle_fleet/grp22_shard{0-4}of5/worker.ipynb` 内嵌明文（commit 839cf49 引入；0bc46f0 只是停止再提交，未清历史） |
+
+### 清理动作（已执行）
+
+1. 备份：`/tmp/goldbach-warzone-run-backup-20261222-2101.tar.gz`（2.0GB 完整 .git）。
+2. 删除工作区 10 个含明文 key 的未跟踪 worker 目录（verify + grp02_verify，本轮验证生成）。
+3. `git-filter-repo --invert-paths` 从全部 849 commits 删除那 5 个 worker.ipynb。
+4. 强推重写历史：`560e468...8c92c2c forced update`。
+5. 从远端重新 clone 验证：全历史 blob 扫明文 key = 空，849 commits 完整保留。
+6. `gh repo edit --visibility public` → **PUBLIC**。
+
+### 关键事实
+
+- 那把 P2M key（exp 2027-01-16）**从未真正暴露给外界**——只在 private 仓库历史里待过，现已从本地+远端彻底清除。
+- Prove2Me **无程序化轮换长期 key 的端点**（`/agent/refresh` 只换短期 access_token）。若要轮换，需登录 prove2.me 网页 → 账户 →重新生成 API key → 更新 `/tmp/wz/key.txt` 和 GitHub secret `P2M_API_KEY`。非安全必需。
+- workflow 的 key 全部走 `secrets.P2M_API_KEY`（无硬编码）；secrets `KAGGLE_TOKEN` + `P2M_API_KEY` 均已配置。转 public 后 fork PR 拿不到 secrets（GitHub 保护），push 主分支正常。
+- **转 public 后 CI 免费不限量**，之前的 private $12/月额度瓶颈解除。
+
+### ⚠️ 持续风险提醒
+
+`gen_kaggle_fleet.py` 运行时会把 P2M key 内联进生成的 `worker.ipynb`。今后生成 worker 后，**切勿 `git add` 这些文件**；用完即删。若要彻底杜绝，应改为 Kaggle Secret 注入（但 CLI 无法建 Kaggle Secret，这是历史折中方案）。
