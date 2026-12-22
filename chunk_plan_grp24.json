@@ -1,0 +1,149 @@
+{
+ "grp24_p4_k0034": {
+  "tid": "257dfdcf-80ed-5ce3-92f0-ff11f78fd349",
+  "b0": 53920660,
+  "link": "s02",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k0102": {
+  "tid": "6a662329-1436-5097-91a1-7bd76feee597",
+  "b0": 53922020,
+  "link": "s05",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k0501": {
+  "tid": "55c95e36-1250-5580-af39-38bd59f610bb",
+  "b0": 53930000,
+  "link": "s21",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k0519": {
+  "tid": "c352873b-cb12-5556-959d-6112f290cbaf",
+  "b0": 53930360,
+  "link": "s21",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k0534": {
+  "tid": "f7909597-4696-5870-aba1-26038026715c",
+  "b0": 53930660,
+  "link": "s22",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k0538": {
+  "tid": "1cf5551b-f58f-5d7e-9ad1-ee21f5ae5ccc",
+  "b0": 53930740,
+  "link": "s22",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp23_p3_k1282": {
+  "tid": "0ad9d742-737c-5793-8d32-c65d86cbf08a",
+  "b0": 52904420,
+  "link": "s52",
+  "grp": "grp23",
+  "part": "part_3"
+ },
+ "grp23_p3_k1283": {
+  "tid": "b2f02b39-92bd-5e85-bca1-0180f179b88d",
+  "b0": 52904440,
+  "link": "s52",
+  "grp": "grp23",
+  "part": "part_3"
+ },
+ "grp23_p3_k1284": {
+  "tid": "9a9637fc-4c96-537d-85e5-5c62e08f4f9a",
+  "b0": 52904460,
+  "link": "s52",
+  "grp": "grp23",
+  "part": "part_3"
+ },
+ "grp23_p3_k1285": {
+  "tid": "dd65695e-d98e-5acd-8193-55cc63c8dd71",
+  "b0": 52904480,
+  "link": "s52",
+  "grp": "grp23",
+  "part": "part_3"
+ },
+ "grp24_p4_k9706": {
+  "tid": "316456ac-9788-55d0-925c-31e66ff2dd22",
+  "b0": 53934100,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9708": {
+  "tid": "eef7c184-6bcc-50da-a664-da6a3659e333",
+  "b0": 53934140,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9718": {
+  "tid": "1bfb8056-4348-5bbb-8747-01f7ab8c751d",
+  "b0": 53934340,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9705": {
+  "tid": "6948822d-9df7-57fb-add6-ccf62b6d5ff2",
+  "b0": 53934080,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9714": {
+  "tid": "af338115-288b-558b-9c45-ad3fd345df94",
+  "b0": 53934260,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9725": {
+  "tid": "afde90b8-55a6-5da0-b263-b8d3bacc5b32",
+  "b0": 53934480,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9724": {
+  "tid": "905168fe-e66b-5a62-9b0b-287a2e0dec52",
+  "b0": 53934460,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9713": {
+  "tid": "7cc7306d-acd3-5b97-b7ad-ed5361325b5c",
+  "b0": 53934240,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9715": {
+  "tid": "da31e6d4-1741-50b1-b9f5-c8d5efc66ec8",
+  "b0": 53934280,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k9722": {
+  "tid": "44bcb8ed-5b2b-5ed9-9aee-95641e628cc0",
+  "b0": 53934420,
+  "link": "s29",
+  "grp": "grp24",
+  "part": "part_4"
+ },
+ "grp24_p4_k1702": {
+  "tid": "e3877f88-c6a7-536c-b284-46f4a4ba91ee",
+  "b0": 53954020,
+  "link": "s69",
+  "grp": "grp24",
+  "part": "part_4"
+ }
+}

@@ -1,0 +1,43 @@
+name: chunks-grp24-fleet
+
+# grp24 part_4 的 1300 个 chunk 证书（52 片 x max-parallel 20 => 40 核舰队）。
+# 每片顺序跑 25 个 chunk（每 chunk 20 块，4 进程并行生成证书）。
+on:
+  workflow_dispatch:
+
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy six
+
+      - name: Fleet shard ${{ matrix.shard }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_PLAN: chunk_plan_grp24.json
+          P2M_NOWAIT: '1'
+          P2M_WAIT_SEC: '0'
+          P2M_WORKERS: '4'
+        run: |
+          python p2m_run_shard.py ${{ matrix.shard }} 52
+
+      - name: Upload state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-shard-${{ matrix.shard }}
+          path: state/
+          if-no-files-found: ignore
