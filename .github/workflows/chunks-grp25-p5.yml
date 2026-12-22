@@ -41,7 +41,7 @@ jobs:
       - name: Prove chunk shard
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
-          P2M_PLAN: chunk_plan_grp25_p5.json
+          P2M_PLAN: chunk_plan_grp25_p5_ci.json
           P2M_NOWAIT: '1'
           P2M_WAIT_SEC: '30'
           P2M_WORKERS: '8'

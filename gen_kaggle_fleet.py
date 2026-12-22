@@ -105,7 +105,7 @@ def main():
     ap.add_argument('--nshard', type=int, default=5)
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--out', required=True)
-    ap.add_argument('--slug', default='grp25p5-cert-worker-s%do5')
+    ap.add_argument('--slug', default='grp25-part5-cert-worker-s%do5')
     ap.add_argument('--title', default='grp25 part5 cert worker s%do5')
     a = ap.parse_args()
 

@@ -52,14 +52,15 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
           python3 -c "import hashlib,os;print('P2M key sha256[:12] =', hashlib.sha256(os.environ['P2M_API_KEY'].encode()).hexdigest()[:12])"
-          python3 gen_kaggle_fleet.py --plan chunk_plan_grp25_p5.json --grp grp25 --part part_5 \
+          python3 gen_kaggle_fleet.py --plan chunk_plan_grp25_p5_kaggle.json --grp grp25 --part part_5 \
             --nshard 5 --workers 4 --out 'kaggle_fleet/p5_shard{i}of5' \
-            --slug 'grp25p5-cert-worker-s%do5' --title 'grp25 part5 cert worker s%do5'
+            --slug 'grp25-part5-cert-worker-s%do5' --title 'grp25 part5 cert worker s%do5'
 
       - name: Stop old workers
         if: ${{ github.event.inputs.action == 'start' || github.event.inputs.action == 'stop' || github.event.name == 'schedule' }}
         run: |
           for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels delete -y "wubarry/grp25-part5-cert-worker-s${i}o5" 2>&1 || true
             python3 -m kaggle kernels delete -y "wubarry/grp25p5-cert-worker-s${i}o5" 2>&1 || true
             python3 -m kaggle kernels delete -y "wubarry/grp22-part4-s70s76-cert-worker-s${i}o5" 2>&1 || true
           done
@@ -76,7 +77,9 @@ jobs:
         if: ${{ github.event.inputs.action == 'status' }}
         run: |
           for i in 0 1 2 3 4; do
-            python3 -m kaggle kernels status "wubarry/grp25p5-cert-worker-s${i}o5" 2>&1 || true
+            for sl in grp25-part5-cert-worker-s${i}o5 grp25p5-cert-worker-s${i}o5; do
+              echo "--- $sl ---"; python3 -m kaggle kernels status "wubarry/$sl" 2>&1 || true
+            done
           done
 
       - name: Logs
@@ -86,5 +89,7 @@ jobs:
         run: |
           for i in 0 1 2 3 4; do
             echo "===== worker s${i} ====="
-            python3 -m kaggle kernels output "wubarry/grp25p5-cert-worker-s${i}o5" 2>&1 | tail -40 || true
+            for sl in grp25-part5-cert-worker-s${i}o5 grp25p5-cert-worker-s${i}o5; do
+              echo "--- $sl ---"; python3 -m kaggle kernels output "wubarry/$sl" 2>&1 | tail -60 || true
+            done
           done
