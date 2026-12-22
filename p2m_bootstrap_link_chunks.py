@@ -215,6 +215,8 @@ def main():
     ap.add_argument('--limit', type=int, default=0, help='本次最多新建多少个')
     ap.add_argument('--with-links', action='store_true',
                     help='先建 link 节点（每个 link 覆盖 500 块），再建 chunk')
+    ap.add_argument('--alt-kbase', type=int, default=20000,
+                    help='幽灵预留名（submit 报 already exists 但节点不存在）的备用 k 段起点')
     a_ = ap.parse_args()
 
     links = parse_links(a_.links)
@@ -310,7 +312,10 @@ def main():
     def pkey(s, k):
         return '%s_%s_k%04d' % (a_.grp, a_.part.replace('part_', 'p'), k)
 
-    fresh = [t for t in tasks if pkey(t[0], t[1]) not in plan]
+    altmap = plan.get('__alt__', {})
+    fresh = [t for t in tasks
+             if pkey(t[0], t[1]) not in plan
+             and pkey(t[0], t[1]) not in altmap]
     if a_.limit:
         fresh = fresh[:a_.limit]
     tasks = fresh
@@ -345,6 +350,8 @@ def main():
 
     def one(task):
         s, k, b0 = task
+        k0 = k
+        j = (k - kbase) % NCHUNK
         key = pkey(s, k)
         tname = 'k%04d' % k
         name = prefix + '_' + tname
@@ -357,16 +364,41 @@ def main():
                              'Segmented sieve witnesses, blocks %d-%d (%s %s chunk %d, link s%02d)'
                              % (b0, b0 + CHUNK - 1, a_.grp, a_.part, k, s))
             st = 'new' if tid and tid != 'ALREADY' else 'dup'
+        alt_key = None
         if tid == 'ALREADY':
-            # 平台已有同名节点但检索索引没跟上 -> 耐心回查，确认区间对得上才收
-            tid = resolve_existing(k, b0, wait=90)
+            # 平台报 already exists，但节点可能根本不存在（zone 计划预留的**幽灵名**）。
+            # 先快速回查（索引滞后），查不到就换备用 k 段另建一个同区间节点。
+            tid = resolve_existing(k, b0, wait=20)
             st = 'dup-fixed' if tid else 'dup-bad'
+            if not tid:
+                # 多级备用 k 段：真幽灵名（zone 计划预留但迟迟不发布）时另建同区间节点
+                for alt_base in (a_.alt_kbase, a_.alt_kbase + 10000,
+                                 a_.alt_kbase + 20000, a_.alt_kbase + 30000):
+                    alt_k = alt_base + (s - 1) * NCHUNK + j
+                    alt_name = prefix + '_k%04d' % alt_k
+                    alt_short = alt_name.split('.', 1)[1]
+                    atid = submit_one(alt_name, alt_short, b0, b0 + CHUNK,
+                                      'Segmented sieve witnesses, blocks %d-%d (%s %s chunk %d, link s%02d)'
+                                      % (b0, b0 + CHUNK - 1, a_.grp, a_.part, alt_k, s))
+                    if atid and atid != 'ALREADY':
+                        tid = atid
+                        alt_key = pkey(s, alt_k)
+                        key = alt_key
+                        st = 'alt'
+                        break
+                if not tid:
+                    # 备用段也撞名 -> 再等一会儿回查原名（索引可能刚好追上）
+                    tid = resolve_existing(k0, b0, wait=90)
+                    st = 'dup-fixed' if tid else 'dup-bad'
         dt = time.time() - t0
         with _lock:
             done[0] += 1
             if tid:
                 plan[key] = {'tid': tid, 'b0': b0, 'link': 's%02d' % s,
                              'grp': a_.grp, 'part': a_.part}
+                if alt_key:
+                    # 记下原名->备用名的映射，重跑时原名不再当成「待建」
+                    plan.setdefault('__alt__', {})[pkey(s, k0)] = alt_key
                 lt = link_tids.get('s%02d' % s)
                 if lt:
                     plan.setdefault('__links__', {})['s%02d' % s] = lt
