@@ -1,6 +1,7 @@
 name: chunks-grp24-fleet
 
-# grp24 part_4 的 1300 个 chunk 证书（52 片 x max-parallel 20 => 40 核舰队）。
+# grp24 part_4 的 1300 个 chunk 证书（52 片 x max-parallel 20）。
+# 注意：账号并发 job 上限是 20，"max-parallel 40 => 40 核" 这种说法不成立。
 # 每片顺序跑 25 个 chunk（每 chunk 20 块，4 进程并行生成证书）。
 on:
   workflow_dispatch:

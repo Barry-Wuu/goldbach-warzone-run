@@ -2,7 +2,10 @@ name: chunks-grp12-25
 
 # grp12 / grp25 part_4 的 chunk 证书舰队。
 #
-# 规模：2 个战区 x 50 片 = 100 个 job，max-parallel 40（公开仓库的并发 job 上限是 60）。
+# 规模：2 个战区 x 50 片 = 100 个 job，max-parallel 40。
+# **实测：账号并发 job 上限就是 20**（run 50952655614 里 100 个 job 的观测最大并发
+# 一直是 20，全程贴着 19-20），所以 max-parallel 写 40 和写 20 没区别。
+# 真正决定速度的是单 job 成本（4 vCPU runner + P2M_WORKERS=8 -> 单 chunk 124 s）。
 # 每个 job 按**完整 plan** 连续切片（p2m_run_shard.py），所以切片稳定、不会互相抢。
 # 每个 chunk 约 250-500 s 生成证书 + 提交核验；P2M_NOWAIT=1 表示提交完就退出，
 # 核验在平台侧继续跑，不占 runner 时间。
