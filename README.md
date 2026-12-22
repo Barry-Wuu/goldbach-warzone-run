@@ -569,12 +569,25 @@ python p2m_zone_tree_scan.py --parent-tid 01dbf0b6-9c96-5b8d-b5d8-afd9af6c2f5b -
 `PATCH /theorems/<tid>` 设 `deprecated_at` 弃用；已证的 plain 节点未受影响（复核 Proved、
 `deprecated_at=None`）。
 
-### part_3 全部 25 个战区的真实状态（2026-12-18 21:00 更新）
+### part_4 全部 25 个战区的真实状态（2026-12-22 12:20 UTC 复核）
+
+| 状态 | 战区 |
+|---|---|
+| 收官（父 Proved） | grp01, grp02, grp03, grp04, grp05, grp06, grp07, grp08, grp09, grp10, grp11, grp12, grp13, grp14, grp15, grp16, grp17, grp18, grp19, grp20, grp21, grp22, grp23, grp24, grp25 |
+
+**part_2 / part_3 / part_4 三个 part 的 25 个战区全部收官**（父节点全 Proved）。
+
+- grp12 part_4：`9680fe12-2697-51e2-aa69-8e72d15d7488`（325 chunk / 80 link）
+- grp25 part_4：`8da63ae8-6065-5b0a-b085-a14e2b61535c`（450 chunk / 80 link）
+
+part_5-part_9 在**所有**战区都是 0 link 的空壳（连同 zone 计划建的父节点），不在项目口径内。
+
+### part_3 全部 25 个战区（2026-12-18 21:00 的历史快照）
 
 | 状态 | 战区 |
 |---|---|
 | 收官（父 Proved + 归约 ACCEPTED） | grp01, grp02, grp11, grp13, grp15, grp17, grp18, grp19, grp20, grp21, grp22, grp23, grp24, grp25 |
-| 收官（父 Proved；归约 SKETCH_ACCEPTED，本会话提交） | grp03（2026-12-18 20:39） |
+| 收官（父 Proved；归约 SKETCH_ACCEPTED，本会话提交） | grp03（2026-06-18 20:39） |
 | 父 Open，link 全 Proved、chunk 全 Proved（缺最后归约） | grp16（80 link 中 42 Proved / 38 Open，chunk 1050/1050 全 Proved） |
 | 父 Open，link 层为空 | grp04, grp05, grp06, grp07, grp08, grp09, grp10, grp12, grp14 |
 
