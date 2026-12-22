@@ -141,8 +141,12 @@ def main():
         m = re.match(r's(\d+)([a-z]?)$', lab)
         return (int(m.group(1)) if m else 0, m.group(2) if m else '')
 
+    def _snum(lab):
+        # 变体标签（s72b）取数字部分；int(lab[1:]) 会在 '72b' 上抛 ValueError
+        m = re.match(r's(\d+)', lab)
+        return int(m.group(1)) if m else 0
     todo = [s for s in sorted(links, key=_skey) if links[s][1] != 'Proved'
-             and (not only or s in only or ('s%02d' % int(s[1:])) in only)]
+             and (not only or s in only or ('s%02d' % _snum(s)) in only)]
     with ThreadPoolExecutor(max_workers=12) as ex:
         trees = dict(zip(todo, ex.map(lambda s: tree(links[s][0]), todo)))
     for s in todo:
@@ -178,13 +182,13 @@ def main():
             continue
         src_items.sort(key=lambda x: (x[0] if x[0] is not None else 0))
         src, lo, hi = build_sketch(tid, src_items)
-        out = os.path.join(WD, 'p2m_sketch_%s_%s_s%02d.lean' % (a.grp, a.part, s))
+        out = os.path.join(WD, 'p2m_sketch_%s_%s_%s.lean' % (a.grp, a.part, s))
         open(out, 'w', encoding='utf-8').write(src)
         stat['ready'] += 1
-        log('s%02d 就绪（%d chunk，%d bytes）' % (s, len(src_items), len(src.encode('utf-8'))))
+        log('%s 就绪（%d chunk，%d bytes）' % (s, len(src_items), len(src.encode('utf-8'))))
         if not a.submit:
             continue
-        expl = ('Reduction sketch for %s %s link s%02d (blocks %d-%d): import the %d chunk '
+        expl = ('Reduction sketch for %s %s link %s (blocks %d-%d): import the %d chunk '
                 'theorems and dispatch b to the unique chunk covering it by nested '
                 'by_cases; each chunk is a 20-block direct certificate closed by '
                 'RSFrame.block_of_cov.' % (a.grp, a.part, s, lo, hi, len(src_items)))
