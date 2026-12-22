@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'start=删旧+推5个worker / stop=删5个worker / status=查状态'
+        description: 'start=删旧+推5个worker / stop=删 / status=查状态 / logs=拉会话输出'
         required: true
         default: 'start'
         type: choice
-        options: [start, stop, status]
+        options: [start, stop, status, logs]
   schedule:
     - cron: '13 */6 * * *'
 
@@ -52,12 +52,12 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
           python3 -c "import hashlib,os;print('P2M key sha256[:12] =', hashlib.sha256(os.environ['P2M_API_KEY'].encode()).hexdigest()[:12])"
-          python3 gen_kaggle_fleet.py --plan chunk_plan_grp25_p5.json --grp grp25 --part part_5 \\
-            --nshard 5 --workers 4 --out 'kaggle_fleet/p5_shard{i}of5' \\
+          python3 gen_kaggle_fleet.py --plan chunk_plan_grp25_p5.json --grp grp25 --part part_5 \
+            --nshard 5 --workers 4 --out 'kaggle_fleet/p5_shard{i}of5' \
             --slug 'grp25p5-cert-worker-s%do5' --title 'grp25 part5 cert worker s%do5'
 
       - name: Stop old workers
-        if: ${{ github.event.inputs.action == 'start' || github.event.inputs.action == 'stop' || github.event_name == 'schedule' }}
+        if: ${{ github.event.inputs.action == 'start' || github.event.inputs.action == 'stop' || github.event.name == 'schedule' }}
         run: |
           for i in 0 1 2 3 4; do
             python3 -m kaggle kernels delete -y "wubarry/grp25p5-cert-worker-s${i}o5" 2>&1 || true
@@ -65,7 +65,7 @@ jobs:
           done
 
       - name: Push 5 shard workers (20 cores)
-        if: ${{ github.event.inputs.action == 'start' || github.event_name == 'schedule' }}
+        if: ${{ github.event.inputs.action == 'start' || github.event.name == 'schedule' }}
         run: |
           for i in 0 1 2 3 4; do
             python3 -m kaggle kernels push -p kaggle_fleet/p5_shard${i}of5 -t 41400 2>&1
@@ -77,4 +77,14 @@ jobs:
         run: |
           for i in 0 1 2 3 4; do
             python3 -m kaggle kernels status "wubarry/grp25p5-cert-worker-s${i}o5" 2>&1 || true
+          done
+
+      - name: Logs
+        # 验证「20 核是否真的在算证书」：直接拉会话输出，看 bundle 是否解开、
+        # 分片拿到多少 chunk、pipeline 是否在跑。
+        if: ${{ github.event.inputs.action == 'logs' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            echo "===== worker s${i} ====="
+            python3 -m kaggle kernels output "wubarry/grp25p5-cert-worker-s${i}o5" 2>&1 | tail -40 || true
           done

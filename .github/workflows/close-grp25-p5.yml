@@ -1,0 +1,55 @@
+name: close-grp25-p5
+
+# grp25 part_5（54960000-54999999）的 link 归约收口 + 父节点归约。
+#
+# link 的 25 个 chunk 全 Proved 后，平台**不会**自动收口（分解树是空的）——
+# 必须自己提「import 25 个 chunk 定理 + 嵌套 by_cases 分派 b」的归约 sketch。
+# 父节点在 80 个 link 全 Proved 后平台会自动 Proved，但仍提交一版父归约保底。
+on:
+  schedule:
+    - cron: '19,49 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: close-grp25-p5
+  cancel-in-progress: false
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy sympy six
+
+      - name: Refresh links fallback file
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_make_links_file.py --grp grp25 --part part_5 --out grp25_p5_links.json
+
+      - name: Close links
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_close_links.py --plan chunk_plan_grp25_p5.json --grp grp25 --part part_5 --submit || true
+
+      - name: Parent reduction
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_parent_proof.py --parent-tid 3a173c75-95ab-5e16-8da9-532e1a792816 \
+            --parent-name grp25_p5 --links-file grp25_p5_links.json --submit || true
+
+      - name: Report
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_warzone_report.py --grp grp25 --part part_5 --plan chunk_plan_grp25_p5.json \
+            --parent-tid 3a173c75-95ab-5e16-8da9-532e1a792816
