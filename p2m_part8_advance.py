@@ -65,6 +65,26 @@ def gh_dispatch(wf, inputs):
     return False
 
 
+def wf_has_active_run(wf):
+    """该 workflow 当前是否有排队/进行中的 run（防重复 dispatch）。"""
+    tok = os.environ.get('GITHUB_TOKEN', '').strip()
+    if not tok:
+        return False
+    try:
+        req = urllib.request.Request(
+            '%s/repos/%s/actions/workflows/%s/runs?per_page=10' % (GH, REPO, wf),
+            headers={'User-Agent': 'x', 'Authorization': 'Bearer ' + tok,
+                     'Accept': 'application/vnd.github+json'})
+        r = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
+        busy = {'in_progress', 'queued', 'pending', 'requested', 'waiting', 'action_required'}
+        for it in r.get('workflow_runs', []):
+            if it.get('status') in busy:
+                return True
+    except Exception as e:
+        log('wf_has_active_run(%s) check failed: %r' % (wf, e))
+    return False
+
+
 def commit_push(paths, msg, dry=False):
     """git add 指定文件 → commit → pull --rebase → push（带重试）。"""
     if dry:
@@ -165,14 +185,18 @@ def main():
     tid = parents[nxt]['tid']
     log('点亮 %s -> 推进到 %s (base=%d tid=%s)' % (grp, nxt, base, tid))
 
-    state.update({'done': done, 'active': nxt,
-                  'updated': time.strftime('%Y-%m-%d %H:%M:%S')})
-    if not a.dry_run:
-        json.dump(state, open(sp, 'w'), ensure_ascii=False, indent=1)
-
+    old_done = sorted(set(state.get('done', [])))
+    old_active = state.get('active')
+    state_changed = (old_done != done or old_active != nxt)
+    state.update({'done': done, 'active': nxt})
+    to_push = []
     wf_rel = '.github/workflows/sweep-%s-p8.yml' % nxt
     wf_abs = os.path.join(WD, wf_rel)
-    to_push = ['part8_state.json']
+    if state_changed:
+        state['updated'] = time.strftime('%Y-%m-%d %H:%M:%S')
+        if not a.dry_run:
+            json.dump(state, open(sp, 'w'), ensure_ascii=False, indent=1)
+        to_push.append('part8_state.json')
     if not os.path.exists(wf_abs):
         t = gen_sweep_workflow(nxt, base, tid)
         if a.dry_run:
@@ -201,9 +225,16 @@ def main():
 
     time.sleep(5)
     if bootstrapped:
-        ok = gh_dispatch('sweep-%s-p8.yml' % nxt, {})
+        wf_t = 'sweep-%s-p8.yml' % nxt
+        if not a.force and wf_has_active_run(wf_t):
+            log('%s 已有 active run，跳过重复 dispatch' % wf_t)
+            return 0
+        ok = gh_dispatch(wf_t, {})
         log('%s 已 bootstrap -> dispatch sweep，ok=%s' % (nxt, ok))
     else:
+        if not a.force and wf_has_active_run('bootstrap-part8.yml'):
+            log('bootstrap-part8.yml 已有 active run，跳过重复 dispatch')
+            return 0
         ok = gh_dispatch('bootstrap-part8.yml', {'grp': nxt})
         log('%s 未 bootstrap -> dispatch bootstrap-part8，ok=%s' % (nxt, ok))
     return 0 if ok else 1
