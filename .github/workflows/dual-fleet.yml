@@ -16,6 +16,12 @@ on:
         default: 'both'
         type: choice
         options: [gh, kaggle, both]
+      gh_plan:
+        description: 'GH 线打的 plan（grp02=25个 / grp25_remaining=42个）'
+        required: false
+        default: 'chunk_plan_grp02_p5_verify.json'
+        type: choice
+        options: [chunk_plan_grp02_p5_verify.json, chunk_plan_grp25_p5_remaining.json]
   schedule:
     - cron: '23 */6 * * *'   # 每 6 小时，错开 kaggle-fleet-p5 的 13 分
 
@@ -41,12 +47,14 @@ jobs:
           python-version: '3.12'
       - name: Install deps
         run: pip install numpy requests
-      - name: Run GH cert driver (shard ${{ matrix.shard }}/5, 4 concurrent, grp02)
+      - name: Run GH cert driver (shard ${{ matrix.shard }}/5, 4 concurrent)
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GH_PLAN: ${{ github.event.inputs.gh_plan || 'chunk_plan_grp02_p5_verify.json' }}
         run: |
           python3 -c "import hashlib,os;print('P2M key sha256[:12] =', hashlib.sha256(os.environ['P2M_API_KEY'].encode()).hexdigest()[:12])"
-          python3 gh_fleet_driver.py --plan chunk_plan_grp02_p5_verify.json \
+          echo "GH plan: $GH_PLAN"
+          python3 gh_fleet_driver.py --plan "$GH_PLAN" \
             --shard ${{ matrix.shard }} --nshard 5 --workers 4 --timeout 900
 
   # ---------- Kaggle 线：5 worker × 4 核 = 20 核，打 grp25 ----------
