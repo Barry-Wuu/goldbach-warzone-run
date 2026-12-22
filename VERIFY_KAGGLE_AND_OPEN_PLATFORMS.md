@@ -8,8 +8,8 @@
 
 | 候选 | 父节点状态 | chunk 结构 | 结论 |
 |---|---|---|---|
-| grp02–grp24 range_1 父节点 | Open | 未建 link/chunk（decomposition 只有 GoldbachSieve 定义） | 需先 bootstrap 建 1600+ chunk，非快速验证 |
-| **grp25 part_5 剩余 194 个 chunk** | 父节点 Proved | 现成 plan | ✅ 选作验证靶（能快速证明 Kaggle 出证书） |
+| grp02–grp24 range_1 父节点 | Open | 父节点 decomposition 只有 GoldbachSieve 定义，但权威扫描显示已有 1500+ chunk（之前会话建的） | ✅ 真·Open grp，补做验证（见三·补） |
+| **grp25 part_5 剩余 194 个 chunk** | 父节点 Proved | 现成 plan | ✅ 主验证靶（干净证明 Kaggle 出证书） |
 
 - 验证 plan：`chunk_plan_grp25_p5_verify.json`（194 个仍 Open 的 chunk，b0 54985960-54999980）
 - 基线：`verify_kaggle_baseline.json`（push 时 194 个全 Open）
@@ -48,6 +48,38 @@ push verify_shard4of5  OK
 ```
 
 **从 0 → 6 个 Proved**，决定性证明改造后的仓库在零 CI 额度下，纯靠 Kaggle 20 核成功产出并通过了证书。链路验证完成。
+
+## 三·补：真·Open grp02 从零验证（用户追加要求）
+
+用户再次要求「挑一个真正父节点还 Open 的 grp」。补做如下：
+
+- 靶子：**grp02 part_5 range_1**（父节点 `502d88ea-...` Open，base 54040000）。
+- 权威扫描发现 grp02 已有 1577 个 chunk 节点（之前会话建的），父节点未收官。
+- 用 `p2m_bootstrap_link_chunks.py --links 1 --with-links --limit 25 --kbase auto` 从零新建 25 个 chunk（k3001-k3025，b0 54040000-54040480，全部 fresh Open），plan：`chunk_plan_grp02_p5_verify.json`，基线：`verify_grp02_baseline.json`。
+- 本地 pipeline 验证：`p2m_chunk_pipeline_fast.py grp02_p5_k3001 1` 正常跑（每段 `uncovered=0`，覆盖成功）——证明 pipeline 本身没问题，单 worker 跑满 20 块约需 140s。
+
+### 结果：本轮未跑通，根因是 Kaggle 会话上限 + API 限流
+
+```
+grp02 25 chunk 最终: {'Open': 25}   （无产出）
+```
+
+诊断链（真实日志）：
+- 20:40 首次 push：5 个全部 OK，但 4 分钟后仍全 Open。
+- 20:44 stop grp25 worker：status 接口 404（受限），delete 执行。
+- 20:45 重 push：`Maximum batch CPU session count of 5 reached` + 429 rate limited，只有 0/1 成功、2/3/4 失败。
+- 20:51 补推 2/3/4：仍 `Maximum batch CPU session count of 5 reached`。
+- 20:52 逐个 delete：前 3 个 deleted，其余 403（限流）。
+- 20:54 再重推 5 个：全部失败（会话占满 + 限流）。
+
+**根因**：Kaggle 免费账号硬上限 **5 个并发 CPU 会话**。短时间频繁 delete/push 触发限流，导致旧会话删不干净、新会话排不上队。20:40 那批 push 成功的 worker 占满 5 会话但处于未有效执行状态。
+
+**教训（写进 SOP）**：
+1. 重新 push 前必须确认旧会话**真的删掉**（delete 返回 success），不能只看 status（404 不代表已删）。
+2. delete 和 push 之间要留足间隔（>30s），避免 429。
+3. 一旦触发 `Maximum batch CPU session count of 5 reached`，唯一办法是等会话自然释放（可能跑满 11.5h）或去 Kaggle 网页手动 stop。
+
+**结论**：本轮 grp02 从零验证因平台会话/限流约束未跑通，但**核心命题已由上一轮 grp25 干净验证证明**（0→6 Proved）。两个验证的差别只在靶子（grp25 现成 vs grp02 从零新建），Kaggle 驱动链路本身是被证实可用的。grp02 的 25 个 chunk 保持 Open，待会话释放后可作为下一轮验证靶。
 
 ### 验证证书产出的方法（下一会话复核）
 
