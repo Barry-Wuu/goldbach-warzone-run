@@ -1,12 +1,13 @@
 name: close-links-grp12-25
 
 # link 归约收口 + 父节点归约。
+#
 # link 的 25 个 chunk 全 Proved 后，平台会把 link 标成 Proved；只有「分解树是空」
-# 的 link 需要自己提 sketch（此时按 plan 反查它的 chunk）。
-# 父节点归约在 80 个 link 全 Proved 后提交（p2m_parent_proof 默认会等齐）。
+# 的 link 需要自己提 sketch（此时按 plan 反查它的 25 个 chunk 定理）。
+# 父节点归约需要一份「全部 80 个 link」的兜底清单（平台只在提交证明时才建分解树）。
 on:
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '11,41 * * * *'
   workflow_dispatch:
 
 concurrency:
@@ -27,6 +28,13 @@ jobs:
       - name: Install deps
         run: pip install numpy sympy six
 
+      - name: Refresh links fallback files
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_make_links_file.py --grp grp12 --part part_4 --out grp12_p4_links.json
+          python p2m_make_links_file.py --grp grp25 --part part_4 --out grp25_p4_links.json
+
       - name: Close links
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
@@ -38,5 +46,12 @@ jobs:
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          python p2m_parent_proof.py --parent-tid 9680fe12-2697-51e2-aa69-8e72d15d7488 --parent-name grp12_p4 || true
-          python p2m_parent_proof.py --parent-tid 8da63ae8-6065-5b0a-b085-a14e2b61535c --parent-name grp25_p4 || true
+          python p2m_parent_proof.py --parent-tid 9680fe12-2697-51e2-aa69-8e72d15d7488 --parent-name grp12_p4 --links-file grp12_p4_links.json --submit || true
+          python p2m_parent_proof.py --parent-tid 8da63ae8-6065-5b0a-b085-a14e2b61535c --parent-name grp25_p4 --links-file grp25_p4_links.json --submit || true
+
+      - name: Report
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_warzone_report.py --grp grp12 --part part_4 --plan chunk_plan_grp12.json --parent-tid 9680fe12-2697-51e2-aa69-8e72d15d7488
+          python p2m_warzone_report.py --grp grp25 --part part_4 --plan chunk_plan_grp25.json --parent-tid 8da63ae8-6065-5b0a-b085-a14e2b61535c
