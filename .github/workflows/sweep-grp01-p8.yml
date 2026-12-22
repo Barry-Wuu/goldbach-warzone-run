@@ -22,6 +22,7 @@ env:
   P2M_PLAN_FILE: chunk_plan_grp01_p8.json
   P2M_LINKS_FILE: grp01_open_links_p8.json
   P2M_CLAIMS_FILE: local_claims_grp01_p8.json
+  P2M_PROVED_CACHE: proved_cache_grp01_p8.json
   P2M_ZONE_COUNT: '2000'
   P2M_BLOCK_INDEX: block_index_grp01_p8.json
   P2M_BUSY_WORKFLOW: sweep-grp01-p8.yml
