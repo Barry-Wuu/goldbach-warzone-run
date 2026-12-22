@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """CI 版 prove2me API：从 P2M_API_KEY 刷 token，全部端点走 requests 兜底 urllib。"""
 import json
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -9,27 +10,41 @@ import urllib.error
 BASE = 'https://prove2.me/api/v1'
 _token = None
 _expiry = 0
+_tlock = threading.Lock()
 
 
 def token():
+    # 刷新必须加锁：几十个线程同时看到 token 过期 -> 一起打 /agent/refresh，
+    # 平台限流后 refresh 抛异常 -> 整个 worker 崩掉。
     global _token, _expiry
-    if _token is None or time.time() > _expiry - 60:
+    if _token is not None and time.time() <= _expiry - 60:
+        return _token
+    with _tlock:
+        if _token is not None and time.time() <= _expiry - 60:
+            return _token
         import os
         key = os.environ['P2M_API_KEY']
-        req = urllib.request.Request(
-            BASE + '/agent/refresh',
-            headers={'User-Agent': 'x', 'Content-Type': 'application/json'},
-            data=json.dumps({'api_key': key}).encode(), method='POST')
-        r = json.loads(urllib.request.urlopen(req, timeout=60).read())
-        _token = r['access_token']
-        try:
-            import base64
-            payload = _token.split('.')[1]
-            payload += '=' * (-len(payload) % 4)
-            _expiry = json.loads(base64.urlsafe_b64decode(payload)).get('exp', time.time() + 3000)
-        except Exception:
-            _expiry = time.time() + 3000
-    return _token
+        last = None
+        for attempt in range(6):
+            try:
+                req = urllib.request.Request(
+                    BASE + '/agent/refresh',
+                    headers={'User-Agent': 'x', 'Content-Type': 'application/json'},
+                    data=json.dumps({'api_key': key}).encode(), method='POST')
+                r = json.loads(urllib.request.urlopen(req, timeout=60).read())
+                _token = r['access_token']
+                try:
+                    import base64
+                    payload = _token.split('.')[1]
+                    payload += '=' * (-len(payload) % 4)
+                    _expiry = json.loads(base64.urlsafe_b64decode(payload)).get('exp', time.time() + 3000)
+                except Exception:
+                    _expiry = time.time() + 3000
+                return _token
+            except Exception as e:
+                last = e
+                time.sleep(2 + attempt * 2)
+        raise last
 
 
 def g(path, _retry=True):

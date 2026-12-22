@@ -2,17 +2,26 @@
 # -*- coding: utf-8 -*-
 """给某个 grp 的 part 建「link -> chunk(20 块)」子节点，并输出 chunk plan。
 
-编号约定（与平台上已有的 chunk 节点一致）：
-    link  sN  = blocks [GRPBASE + (N-1)*500, +500)
-    chunk k = (N-1)*25 + j + 1   (j = 0..24, 每 chunk 20 块)
-    chunk b0 = GRPBASE + (N-1)*500 + j*20
+编号约定：
+    link  sN  = blocks [BASE + (N-1)*500, +500)
+    chunk k = kbase + (s-1)*25 + j   (j = 0..24, 每 chunk 20 块)
+    chunk b0 = BASE + (s-1)*500 + j*20
+
+为什么 kbase 必须是高位段：
+    平台把 part_4 的官方 chunk 名 k<=2000 **预留给 zone 计划**——submit-problem
+    报 "already exists"，但节点根本不存在。所以 Open link 的 chunk 只能另起段
+    （grp22 当年用 k3001+，这里同理）。--kbase auto 会先扫平台已有的 part_4
+    chunk k 段，取 max+1000，避免撞名。
+
+为什么在飞作业要限流：
+    publish 是并行的（实测 16 并发 54.7 s 建 16 个），但在飞太多时平台
+    publisher 排队，最后几个会拖到好几分钟。所以这里用固定大小的 worker 池
+    当作在飞闸门（--inflight），POST 很快、轮询很慢，池子大小就是并发上限。
 
 用法:
-    P2M_API_KEY=xxx python p2m_bootstrap_link_chunks.py \
-        --grp grp23 --part part_4 --base 53880000 --links 5-80 \
-        --plan chunk_plan_grp23_24.json
-
-    # 只补齐缺失的（已存在则跳过），并把 plan 合并进目标文件
+    P2M_API_KEY=xxx python p2m_bootstrap_link_chunks.py \\
+        --grp grp23 --part part_4 --base 53880000 \\
+        --only-open --plan chunk_plan_grp23.json
 """
 import argparse, json, os, re, sys, threading, time, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -21,7 +30,7 @@ WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
 import p2m_ci_api as a
 
-BASE = 'https://prove2.me/api/v1'
+BASE_URL = 'https://prove2.me/api/v1'
 CHUNK = 20
 NCHUNK = 25
 LINK_BLOCKS = 500
@@ -29,7 +38,10 @@ PREAMBLE = 'import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Pa
 SOURCE = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, '
           'Math. Comp. 70 (2001), 1745-1749, Section 2 (the segmented sieve)')
 TAGS = ['computational-number-theory', 'goldbach', 'richstein', 'sieve']
-_lock = threading.Lock()
+# 必须是 RLock：one() 在持有 _lock 时会调用 log()，log() 内部又 with _lock。
+# 普通 Lock 在同线程重入 = 自死锁（每完成第 10 个任务就把整个进程锁死，
+# 这就是之前「建节点只有 2.4 个/分钟」的假象来源）。
+_lock = threading.RLock()
 
 
 def log(*args):
@@ -49,6 +61,74 @@ def stmt_of(short_name, lo, hi):
             '          n = p + q := by sorry\nend Richstein2001') % (short_name, lo, hi)
 
 
+def bounds_of(tid):
+    st = a.g('/theorems/' + tid).get('formal_statement') or ''
+    m = re.search(r'hlo : (\d+) <= b', st)
+    m2 = re.search(r'hhi : b < (\d+)', st)
+    if not (m and m2):
+        return (None, None)
+    return (int(m.group(1)), int(m2.group(1)))
+
+
+def find_existing_short(grp, part, k):
+    """备用查询：平台分词搜索对 'part_4_grp12_k25570' 这种长 token 有时不敏感，
+    用短的 'grp12_k25570' 再试一次。"""
+    r = a.g('/theorems?q=%s_k%04d&limit=50' % (grp, k))
+    want = 'range_1_%s_%s_k%04d' % (part, grp, k)
+    for t in (r.get('theorems', []) if isinstance(r, dict) else []):
+        if t.get('theorem_name', '').endswith('_' + want):
+            return t.get('theorem_id')
+    return None
+
+
+def find_existing(grp, part, k):
+    """按**全名精确匹配**找已存在的 chunk 节点（平台搜索是分词的，会串到别的 part）。"""
+    q = 'part_%s_%s_k%04d' % (part.replace('part_', ''), grp, k)
+    r = a.g('/theorems?q=%s&limit=50' % q)
+    want = 'range_1_%s_%s_k%04d' % (part, grp, k)
+    for t in (r.get('theorems', []) if isinstance(r, dict) else []):
+        nm = t.get('theorem_name', '')
+        if nm.endswith('_' + want):
+            return t.get('theorem_id')
+    return None
+
+
+def scan_existing_k(grp, part):
+    """扫平台：该 grp/part 下**已经存在**的 chunk 节点用的 k 段。"""
+    pat = re.compile(r'range_1_' + part + r'_' + grp + r'_k(\d+)$')
+    total = a.g('/theorems?q=%s&limit=200&offset=0&view=compact' % grp).get('total') or 0
+    ks = set()
+    offs = list(range(0, total, 200))
+
+    def page(off):
+        return a.g('/theorems?q=%s&limit=200&offset=%d&view=compact' % (grp, off))
+
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        for res in ex.map(page, offs):
+            for t in (res.get('theorems') or []):
+                m = pat.search(t.get('theorem_name') or '')
+                if m:
+                    ks.add(int(m.group(1)))
+    return sorted(ks)
+
+
+def scan_links(grp, part):
+    pat = re.compile(r'range_1_' + part + r'_' + grp + r'_s(\d+)$')
+    out = {}
+
+    def page(off):
+        return a.g('/theorems?q=%s&limit=200&offset=%d&view=compact' % (grp, off))
+
+    total = a.g('/theorems?q=%s&limit=200&offset=0&view=compact' % grp).get('total') or 0
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        for res in ex.map(page, range(0, total, 200)):
+            for t in (res.get('theorems') or []):
+                m = pat.search(t.get('theorem_name') or '')
+                if m:
+                    out[int(m.group(1))] = (t.get('theorem_id'), t.get('status'))
+    return out
+
+
 def submit_one(name, short_name, lo, hi, title):
     payload = {
         'theorem_name': name,
@@ -65,7 +145,7 @@ def submit_one(name, short_name, lo, hi, title):
          'Content-Type': 'application/json'}
     for attempt in range(5):
         try:
-            req = urllib.request.Request(BASE + '/submit-problem', data=body,
+            req = urllib.request.Request(BASE_URL + '/submit-problem', data=body,
                                          method='POST', headers=h)
             r = json.loads(urllib.request.urlopen(req, timeout=120).read())
             errs = r.get('errors') or []
@@ -76,7 +156,7 @@ def submit_one(name, short_name, lo, hi, title):
                 time.sleep(3)
                 continue
             jid = jobs[0].get('job_id')
-            for _ in range(60):
+            for _ in range(90):
                 d = a.g('/publish-jobs/' + jid)
                 st = d.get('status')
                 if st == 'PUBLISHED':
@@ -84,11 +164,14 @@ def submit_one(name, short_name, lo, hi, title):
                 if st in ('FAILED', 'ERROR'):
                     log('  FAIL %s: %s' % (short_name, str(d.get('error_message', ''))[:160]))
                     return None
-                time.sleep(4)
+                if '__err' in d:
+                    time.sleep(5)
+                else:
+                    time.sleep(3)
             return None
         except urllib.error.HTTPError as e:
             if e.code == 429:
-                time.sleep(15)
+                time.sleep(10)
                 continue
             log('  HTTP %d %s' % (e.code, str(e)[:80]))
             time.sleep(5)
@@ -98,19 +181,12 @@ def submit_one(name, short_name, lo, hi, title):
     return None
 
 
-def find_existing(grp, part, k):
-    q = '%s_%s_k%04d' % (part, grp, k)
-    r = a.g('/theorems?q=' + q + '&limit=50')
-    for t in (r.get('theorems', []) if isinstance(r, dict) else []):
-        if re.search(r'range_1_%s_%s_k%04d$' % (part, grp, k), t.get('theorem_name', '')):
-            return t.get('theorem_id')
-    return None
-
-
 def parse_links(spec):
     out = []
     for part in spec.split(','):
         part = part.strip()
+        if not part:
+            continue
         if '-' in part:
             a0, a1 = part.split('-')
             out.extend(range(int(a0), int(a1) + 1))
@@ -124,92 +200,147 @@ def main():
     ap.add_argument('--grp', required=True)
     ap.add_argument('--part', required=True)
     ap.add_argument('--base', type=int, required=True, help='该 part 的 s01 起始块号')
-    ap.add_argument('--links', required=True, help='如 5-80')
-    ap.add_argument('--plan', required=True, help='输出/合并的 plan 文件名')
-    ap.add_argument('--workers', type=int, default=8)
-    ap.add_argument('--kbase', type=int, default=1,
-                    help='chunk k 编号起点；平台预留了 k<=2000，必须 >2000')
-    ap.add_argument('--limit', type=int, default=0,
-                    help='本次最多新建多少个 chunk 节点（0=不限）')
-    ap.add_argument('--only-missing', action='store_true', default=True)
+    ap.add_argument('--links', default='', help='如 5-80（留空则配合 --only-open）')
+    ap.add_argument('--only-open', action='store_true',
+                    help='只处理平台上还没 Proved 的 link')
+    ap.add_argument('--plan', required=True)
+    ap.add_argument('--inflight', type=int, default=10,
+                    help='在飞 publish 作业上限（= worker 池大小）')
+    ap.add_argument('--kbase', default='auto',
+                    help='chunk k 编号起点；auto = 平台已有 max k + 1000')
+    ap.add_argument('--limit', type=int, default=0, help='本次最多新建多少个')
     a_ = ap.parse_args()
 
     links = parse_links(a_.links)
+    if a_.only_open or not links:
+        st_map = scan_links(a_.grp, a_.part)
+        openl = sorted(s for s, v in st_map.items() if v[1] != 'Proved')
+        log('%s %s：link %d 个，未 Proved %d 个 -> %s'
+            % (a_.grp, a_.part, len(st_map), len(openl), openl[:40]))
+        if links:
+            links = [s for s in links if s in openl]
+        else:
+            links = openl
+
+    # kbase 必须**跨次运行稳定**：否则每跑一次就换一个新段，重复造同一批
+    # (link, j) 的节点。持久化到 <plan>.meta.json。
+    meta_path = os.path.join(WD, a_.plan + '.meta.json')
+    meta = {}
+    if os.path.exists(meta_path):
+        try:
+            meta = json.load(open(meta_path, encoding='utf-8'))
+        except Exception:
+            meta = {}
+    if meta.get('kbase'):
+        kbase = int(meta['kbase'])
+        log('沿用 plan 已固定的 kbase=%d' % kbase)
+    elif a_.kbase == 'auto':
+        used = scan_existing_k(a_.grp, a_.part)
+        kbase = (max(used) + 1001) if used else 20001
+        log('已有 chunk k 段：%s ... -> kbase=%d' % (used[-3:] if used else [], kbase))
+    else:
+        kbase = int(a_.kbase)
+    meta.update({'kbase': kbase, 'base': a_.base, 'grp': a_.grp, 'part': a_.part})
+    json.dump(meta, open(meta_path + '.tmp', 'w', encoding='utf-8'), indent=1)
+    os.replace(meta_path + '.tmp', meta_path)
+
     prefix = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s' % (
         a_.part, a_.grp)
     plan_path = os.path.join(WD, a_.plan)
     plan = {}
     if os.path.exists(plan_path):
         try:
-            plan = json.load(open(plan_path))
+            plan = json.load(open(plan_path, encoding='utf-8'))
         except Exception:
             plan = {}
 
-    # k 编号：默认自然号 (s-1)*25+j+1；但平台把 k<=2000 的名字**预留给 zone 计划**
-    # （submit-problem 报 already exists，实际节点并不存在），所以新节点要用
-    # --kbase 指定的高位段（grp22 当年也是这么绕的：k3001+）。
-    kbase = a_.kbase
     tasks = []
     for s in links:
         for j in range(NCHUNK):
             k = kbase + (s - 1) * NCHUNK + j
             b0 = a_.base + (s - 1) * LINK_BLOCKS + j * CHUNK
             tasks.append((s, k, b0))
-    # 只做还没建过的（plan 里有的跳过）
-    fresh = [t for t in tasks
-             if ('%s_%s_k%04d' % (a_.grp, a_.part.replace('part_', 'p'), t[1])) not in plan]
+
+    def pkey(s, k):
+        return '%s_%s_k%04d' % (a_.grp, a_.part.replace('part_', 'p'), k)
+
+    fresh = [t for t in tasks if pkey(t[0], t[1]) not in plan]
     if a_.limit:
         fresh = fresh[:a_.limit]
     tasks = fresh
-    log('%s %s：link %d 个 -> chunk %d 个' % (a_.grp, a_.part, len(links), len(tasks)))
+    log('%s %s：link %d 个 -> 待建 chunk %d 个 (kbase=%d, inflight=%d)'
+        % (a_.grp, a_.part, len(links), len(tasks), kbase, a_.inflight))
 
     done = [0]
     failed = []
+    t_start = time.time()
+
+    def save():
+        tmp = plan_path + '.tmp'
+        json.dump(plan, open(tmp, 'w', encoding='utf-8'), indent=1)
+        os.replace(tmp, plan_path)
+
+    def resolve_existing(k, b0, wait=0):
+        """已存在的节点：必须**块区间也对得上**才算数（探测时建错区间的垃圾节点要跳过）。
+
+        平台的检索索引会滞后几分钟，所以 publish 刚完成时按名字查不到；
+        wait>0 时耐心等一会儿再查。"""
+        t_end = time.time() + wait
+        while True:
+            tid = find_existing(a_.grp, a_.part, k) or find_existing_short(a_.grp, a_.part, k)
+            if tid:
+                lo, hi = bounds_of(tid)
+                if lo == b0 and hi == b0 + CHUNK:
+                    return tid
+                log('  k%04d 已存在但区间是 (%s,%s)，期望 (%d,%d) -> 跳过'
+                    % (k, lo, hi, b0, b0 + CHUNK))
+                return None
+            if time.time() >= t_end:
+                return None
+            time.sleep(4)
 
     def one(task):
         s, k, b0 = task
-        key = '%s_%s_k%04d' % (a_.grp, a_.part.replace('part_', 'p'), k)
-        if key in plan:
-            # plan 里已有（上一轮建好的）-> 跳过，保证脚本可重复跑
-            return key
+        key = pkey(s, k)
         tname = 'k%04d' % k
         name = prefix + '_' + tname
         full_short = name.split('.', 1)[1]
-        tid = None
-        existing = find_existing(a_.grp, a_.part, k)
-        if existing:
-            tid = existing
-            st = 'exists'
-        else:
+        t0 = time.time()
+        tid = resolve_existing(k, b0)
+        st = 'exists' if tid else None
+        if not tid:
             tid = submit_one(name, full_short, b0, b0 + CHUNK,
                              'Segmented sieve witnesses, blocks %d-%d (%s %s chunk %d, link s%02d)'
                              % (b0, b0 + CHUNK - 1, a_.grp, a_.part, k, s))
-            st = 'new' if tid and tid != 'ALREADY' else str(tid)
+            st = 'new' if tid and tid != 'ALREADY' else 'dup'
+        if tid == 'ALREADY':
+            # 平台已有同名节点但检索索引没跟上 -> 耐心回查，确认区间对得上才收
+            tid = resolve_existing(k, b0, wait=90)
+            st = 'dup-fixed' if tid else 'dup-bad'
+        dt = time.time() - t0
         with _lock:
             done[0] += 1
-            if tid and tid not in ('ALREADY', 'None'):
+            if tid:
                 plan[key] = {'tid': tid, 'b0': b0, 'link': 's%02d' % s,
                              'grp': a_.grp, 'part': a_.part}
             else:
                 failed.append((key, st))
-            # 每完成一个就落盘（原子写）：计划文件是 CI 的唯一输入，
-            # 中途被杀也不能丢进度。
-            tmp = plan_path + '.tmp'
-            json.dump(plan, open(tmp, 'w'), indent=1)
-            os.replace(tmp, plan_path)
-            if done[0] % 10 == 0 or st not in ('exists', 'new'):
-                log('%s %d/%d' % (key, done[0], len(tasks)))
+            save()
+            if done[0] % 10 == 0 or st not in ('exists', 'new', 'dup-fixed'):
+                log('  [%s] %s (%.0fs) %d/%d' % (key, st, dt, done[0], len(tasks)))
         return key
 
-    with ThreadPoolExecutor(max_workers=a_.workers) as ex:
+    with ThreadPoolExecutor(max_workers=a_.inflight) as ex:
         futs = [ex.submit(one, t) for t in tasks]
         for f in as_completed(futs):
             try:
                 f.result()
             except Exception as e:
                 log('  task EXC %r' % (e,))
-    json.dump(plan, open(plan_path, 'w'), indent=1)
-    log('完成：plan %d 条，失败 %d -> %s' % (len(plan), len(failed), plan_path))
+    save()
+    el = time.time() - t_start
+    log('完成：plan %d 条，失败 %d，耗时 %.0fs (%.1f 个/分钟) -> %s'
+        % (len(plan), len(failed), el, done[0] / max(1e-9, el) * 60, plan_path))
     if failed:
         log('失败样例: %s' % failed[:10])
 

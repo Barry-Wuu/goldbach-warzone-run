@@ -1,11 +1,14 @@
 name: bootstrap-grp12-25
 
 # grp12 / grp25 part_4 补建 chunk 节点（20 块一个节点）。
-# 平台把 k<=2000 的名字预留给 zone 计划，所以新节点用 kbase 指定的高位段
-# （grp12: k20001+，grp25: k22001+）。
-# 平台 publish 队列是**全局串行**的（约 2.5 个节点/分钟），所以并发再高也没用，
-# 本 workflow 每次只建一批（--limit），靠 cron 持续推进；plan 文件每建一个就落盘，
-# 跑挂了/被打断都不丢进度。
+#
+# 平台把 part_4 的官方 chunk 名 k<=2000 **预留给 zone 计划**：submit-problem 报
+# 'already exists' 但节点根本不存在。而恰好每个还没收口的 link 的官方 chunk 都
+# 不存在（已收口的 link 的官方 chunk 都已 Proved），所以新节点只能另起 k 段
+# （--kbase auto 自动取平台已有 max k + 1001，跨次运行固定在 <plan>.meta.json）。
+#
+# publish 是**并行**的（实测 inflight=12 约 29 个/分钟），所以这里用固定大小的
+# worker 池当在飞闸门；每建一个就原子落盘 plan，跑挂了也不丢进度。
 on:
   schedule:
     - cron: '*/10 * * * *'
@@ -37,16 +40,17 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
           python p2m_bootstrap_link_chunks.py --grp grp12 --part part_4 --base 53440000 \
-            --links 50-80 --kbase 20001 --plan chunk_plan_grp12.json --workers 12 --limit 40 &
+            --only-open --kbase auto --plan chunk_plan_grp12.json --inflight 12 --limit 200 &
           python p2m_bootstrap_link_chunks.py --grp grp25 --part part_4 --base 53960000 \
-            --links 34,35,36,43,55,56,57,60-80 --kbase 22001 --plan chunk_plan_grp25.json --workers 12 --limit 40 &
+            --only-open --kbase auto --plan chunk_plan_grp25.json --inflight 12 --limit 200 &
           wait
 
       - name: Commit plans
         run: |
           git config user.name mcode
           git config user.email mcode@local
-          git add chunk_plan_grp12.json chunk_plan_grp25.json
+          git add chunk_plan_grp12.json chunk_plan_grp12.json.meta.json \
+            chunk_plan_grp25.json chunk_plan_grp25.json.meta.json
           if git diff --cached --quiet; then echo 'no change'; else \
             git commit -m 'chore(plan): 新建 chunk 节点（grp12/grp25 part_4）' && \
             git push || (git pull --rebase && git push); fi
