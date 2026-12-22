@@ -6,8 +6,6 @@ name: close-grp25-p5
 # 必须自己提「import 25 个 chunk 定理 + 嵌套 by_cases 分派 b」的归约 sketch。
 # 父节点在 80 个 link 全 Proved 后平台会自动 Proved，但仍提交一版父归约保底。
 on:
-  schedule:
-    - cron: '19,49 * * * *'
   workflow_dispatch:
 
 concurrency:

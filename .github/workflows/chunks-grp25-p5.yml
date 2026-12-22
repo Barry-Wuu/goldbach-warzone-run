@@ -11,8 +11,6 @@ name: chunks-grp25-p5
 # 切片基于**完整 plan**（p2m_run_shard.py），所以各片互不重叠。
 # P2M_NOWAIT=1：提交完就退出，核验在平台侧跑，不占 runner。
 on:
-  schedule:
-    - cron: '27,57 * * * *'
   workflow_dispatch:
     inputs:
       plan:

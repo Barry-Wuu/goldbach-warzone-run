@@ -12,8 +12,6 @@ on:
       - 'evidence_registry.json'
       - 'p2m_config.json'
   workflow_dispatch:
-  schedule:
-    - cron: '17 * * * *'
 
 permissions:
   contents: write

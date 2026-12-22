@@ -22,8 +22,6 @@ on:
         default: 'chunk_plan_grp02_p5_verify.json'
         type: choice
         options: [chunk_plan_grp02_p5_verify.json]
-  schedule:
-    - cron: '23 */6 * * *'   # 每 6 小时，错开 kaggle-fleet-p5 的 13 分
 
 concurrency:
   group: dual-fleet-40core

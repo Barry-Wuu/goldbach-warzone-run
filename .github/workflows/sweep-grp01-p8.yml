@@ -208,3 +208,10 @@ jobs:
           P2M_MAX_CHUNKS: '96'
         run: |
           python p2m_rechain.py || true
+
+      - name: Advance to next part8 grp when this one is Proved
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 p2m_part8_advance.py || true

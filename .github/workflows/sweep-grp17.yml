@@ -1,8 +1,6 @@
 name: sweep-grp17
 
 on:
-  schedule:
-    - cron: '*/3 * * * *'
   workflow_dispatch:
     inputs:
       max_chunks:

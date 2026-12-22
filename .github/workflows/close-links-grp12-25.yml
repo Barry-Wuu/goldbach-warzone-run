@@ -6,8 +6,6 @@ name: close-links-grp12-25
 # 的 link 需要自己提 sketch（此时按 plan 反查它的 25 个 chunk 定理）。
 # 父节点归约需要一份「全部 80 个 link」的兜底清单（平台只在提交证明时才建分解树）。
 on:
-  schedule:
-    - cron: '23 3 * * *'
   workflow_dispatch:
 
 concurrency:

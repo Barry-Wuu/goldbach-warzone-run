@@ -39,7 +39,11 @@ def emask(d, lo):
 
 
 def walk(Q, start, end):
-    pos = start - 8192
+    # 起始偏移不能取 8192：当 q 恰为 start-3 时 d=q-pos+3=8192 会越过
+    # pack 的 13 位掩码 DMASK=8191（见 p2m_pack_tight23.py），导致 pack 断言失败。
+    # 取 8191 使该边界 d=8191（合法），后续 pos 会随 q+3 更新，不受影响。
+    # 2026-12-22 块 54992111（grp25_p5_k21605）实测触发。
+    pos = start - 8191
     M = 0
     recs = []
     for q in Q:

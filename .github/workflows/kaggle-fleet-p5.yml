@@ -16,8 +16,6 @@ on:
         default: 'start'
         type: choice
         options: [start, stop, status, logs]
-  schedule:
-    - cron: '13 */6 * * *'
 
 concurrency:
   group: kaggle-fleet-p5

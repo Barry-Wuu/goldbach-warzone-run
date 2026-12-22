@@ -88,7 +88,10 @@ def main():
         assert d == d0 and a == c['a'] and R == c['R'] and [tuple(x) for x in ps] == [tuple(x) for x in c['ps']], (i, B)
     print('  decode roundtrip OK')
 
-    pos0 = start - 8192
+    # 必须与 p2m_block_cover_fast.py 的 walk() 起点一致（8191，非 8192）：
+    # 8192 会让 q=start-3 的边界 d=8192 越过 DMASK=8191。
+    # 2026-12-22 块 54992111（grp25_p5_k21605）实测。
+    pos0 = start - 8191
     pos, M = pos0, 0
     for d, a, R, ps in back:
         q = pos + d - 3

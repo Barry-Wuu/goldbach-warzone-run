@@ -13,9 +13,6 @@ on:
         default: 'start'
         type: choice
         options: [start, stop, status]
-  schedule:
-    # 每 6 小时补位一次（Kaggle 单会话 12h 上限，月中重推续命）
-    - cron: '0 */6 * * *'
 
 jobs:
   kaggle:
