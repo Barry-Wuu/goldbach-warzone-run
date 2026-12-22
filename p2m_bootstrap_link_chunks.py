@@ -81,11 +81,15 @@ def find_existing_short(grp, part, k):
     return None
 
 
-def find_existing(grp, part, k):
-    """按**全名精确匹配**找已存在的 chunk 节点（平台搜索是分词的，会串到别的 part）。"""
-    q = 'part_%s_%s_k%04d' % (part.replace('part_', ''), grp, k)
+def find_existing(grp, part, k, suffix=None):
+    """按**全名精确匹配**找已存在的节点（平台搜索是分词的，会串到别的 part）。
+
+    suffix 形如 'k0123' / 's07'；不给则按 chunk 处理。
+    """
+    suf = suffix or ('k%04d' % k)
+    q = 'part_%s_%s_%s' % (part.replace('part_', ''), grp, suf)
     r = a.g('/theorems?q=%s&limit=50' % q)
-    want = 'range_1_%s_%s_k%04d' % (part, grp, k)
+    want = 'range_1_%s_%s_%s' % (part, grp, suf)
     for t in (r.get('theorems', []) if isinstance(r, dict) else []):
         nm = t.get('theorem_name', '')
         if nm.endswith('_' + want):
@@ -209,6 +213,8 @@ def main():
     ap.add_argument('--kbase', default='auto',
                     help='chunk k 编号起点；auto = 平台已有 max k + 1000')
     ap.add_argument('--limit', type=int, default=0, help='本次最多新建多少个')
+    ap.add_argument('--with-links', action='store_true',
+                    help='先建 link 节点（每个 link 覆盖 500 块），再建 chunk')
     a_ = ap.parse_args()
 
     links = parse_links(a_.links)
@@ -254,6 +260,46 @@ def main():
         except Exception:
             plan = {}
 
+    done = [0]
+    failed = []
+    link_tids = {}
+
+    if a_.with_links:
+        # link 节点（500 块）先行：chunk 是它的子节点，先建父再建子
+        ltasks = [(s, a_.base + (s - 1) * LINK_BLOCKS) for s in links]
+        ldone = [0]
+
+        def one_link(t):
+            s, blo = t
+            suf = 's%02d' % s
+            nm = prefix + '_' + suf
+            short = nm.split('.', 1)[1]
+            tid = find_existing(a_.grp, a_.part, s, suffix=suf)
+            if not tid:
+                tid = submit_one(nm, short, blo, blo + LINK_BLOCKS,
+                                 'Segmented sieve witnesses, blocks %d-%d (%s link %d of 80)'
+                                 % (blo, blo + LINK_BLOCKS - 1, a_.grp, s))
+                if tid == 'ALREADY':
+                    tid = None
+                    for _ in range(18):
+                        tid = find_existing(a_.grp, a_.part, s, suffix=suf)
+                        if tid:
+                            break
+                        time.sleep(5)
+            with _lock:
+                ldone[0] += 1
+                if tid:
+                    link_tids['s%02d' % s] = tid
+                else:
+                    failed.append(('link s%02d' % s, 'link-fail'))
+                if ldone[0] % 10 == 0 or not tid:
+                    log('  link %s %s (%d/%d)' % (suf, 'ok' if tid else 'FAIL', ldone[0], len(ltasks)))
+            return tid
+
+        with ThreadPoolExecutor(max_workers=min(a_.inflight, 12)) as ex:
+            list(ex.map(one_link, ltasks))
+        log('link 节点建完：%d/%d' % (len(link_tids), len(ltasks)))
+
     tasks = []
     for s in links:
         for j in range(NCHUNK):
@@ -271,8 +317,6 @@ def main():
     log('%s %s：link %d 个 -> 待建 chunk %d 个 (kbase=%d, inflight=%d)'
         % (a_.grp, a_.part, len(links), len(tasks), kbase, a_.inflight))
 
-    done = [0]
-    failed = []
     t_start = time.time()
 
     def save():
@@ -323,6 +367,9 @@ def main():
             if tid:
                 plan[key] = {'tid': tid, 'b0': b0, 'link': 's%02d' % s,
                              'grp': a_.grp, 'part': a_.part}
+                lt = link_tids.get('s%02d' % s)
+                if lt:
+                    plan.setdefault('__links__', {})['s%02d' % s] = lt
             else:
                 failed.append((key, st))
             save()

@@ -28,7 +28,8 @@ def main():
     shard = int(sys.argv[1])
     nshards = int(sys.argv[2])
     plan = json.load(open(PLAN, encoding='utf-8'))
-    keys = sorted(plan.keys())
+    # '__links__' 这类元信息键不是 chunk，跳过
+    keys = sorted(k for k in plan.keys() if not k.startswith('__'))
     # 稳定切片：基于完整 plan 的 key 列表
     per = (len(keys) + nshards - 1) // nshards
     mine = keys[shard * per:(shard + 1) * per]

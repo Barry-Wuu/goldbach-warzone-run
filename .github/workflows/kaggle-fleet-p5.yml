@@ -1,0 +1,80 @@
+name: kaggle-fleet-p5
+
+# Kaggle 云端 20 核（5 会话 x 4 核）算 **grp25 part_5** 的 chunk 证书。
+#
+# 关键点（2026-12-22）：
+#  - 仓库已转 private，worker **不能**再从 raw.githubusercontent 拉脚本（会 404 ->
+#    KernelWorkerStatus.ERROR）。所以由 CI 把脚本+plan 打包 base64 内联进 notebook。
+#  - P2M key 只在 CI 里注入（secrets.P2M_API_KEY），仓库里不留 key material。
+#  - worker 只**证**不建：plan 里的 chunk 节点必须已经存在（由 bootstrap 建好）。
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'start=删旧+推5个worker / stop=删5个worker / status=查状态'
+        required: true
+        default: 'start'
+        type: choice
+        options: [start, stop, status]
+  schedule:
+    - cron: '13 */6 * * *'
+
+concurrency:
+  group: kaggle-fleet-p5
+  cancel-in-progress: false
+
+jobs:
+  kaggle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install kaggle CLI
+        run: pip install kaggle six
+
+      - name: Configure Kaggle credentials
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+        run: |
+          mkdir -p ~/.kaggle
+          printf '%s' "$KAGGLE_TOKEN" > ~/.kaggle/access_token
+          chmod 600 ~/.kaggle/access_token
+          python3 -m kaggle kernels list --user wubarry >/dev/null
+
+      - name: Generate 5 shard workers (bundle inline, key from secret)
+        if: ${{ github.event.inputs.action == 'start' || github.event_name == 'schedule' }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python3 -c "import hashlib,os;print('P2M key sha256[:12] =', hashlib.sha256(os.environ['P2M_API_KEY'].encode()).hexdigest()[:12])"
+          python3 gen_kaggle_fleet.py --plan chunk_plan_grp25_p5.json --grp grp25 --part part_5 \\
+            --nshard 5 --workers 4 --out 'kaggle_fleet/p5_shard{i}of5' \\
+            --slug 'grp25p5-cert-worker-s%do5' --title 'grp25 part5 cert worker s%do5'
+
+      - name: Stop old workers
+        if: ${{ github.event.inputs.action == 'start' || github.event.inputs.action == 'stop' || github.event_name == 'schedule' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels delete -y "wubarry/grp25p5-cert-worker-s${i}o5" 2>&1 || true
+            python3 -m kaggle kernels delete -y "wubarry/grp22-part4-s70s76-cert-worker-s${i}o5" 2>&1 || true
+          done
+
+      - name: Push 5 shard workers (20 cores)
+        if: ${{ github.event.inputs.action == 'start' || github.event_name == 'schedule' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels push -p kaggle_fleet/p5_shard${i}of5 -t 41400 2>&1
+            sleep 5
+          done
+
+      - name: Status
+        if: ${{ github.event.inputs.action == 'status' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels status "wubarry/grp25p5-cert-worker-s${i}o5" 2>&1 || true
+          done

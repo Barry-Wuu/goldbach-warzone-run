@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 # 含 P2M key 的生成物：绝不入库（仓库是公开的）
 kaggle_fleet/*/worker.ipynb
+# 含 P2M key 的生成物：绝不入库（仓库是公开的）
+kaggle_fleet/*/worker.ipynb
+kaggle_fleet/p5_shard*/
