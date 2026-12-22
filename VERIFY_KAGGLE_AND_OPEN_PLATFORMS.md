@@ -187,4 +187,26 @@ print(collections.Counter(cf.ThreadPoolExecutor(12).map(f,d)))
 - **本地冒烟**（2 chunk）：rc=0，提交 PENDING → 数分钟后 `k3001` **Proved**，端到端链路（env key → pipeline → 提交 → 平台验证）跑通。
 - **云端**：`gh workflow run dual-fleet.yml -f line=gh` → run `51069805932`，`gh-certs` job 已启动。
 
-（最终 Proved 数待 workflow 完成后补录。）
+### 最终验证结果（2026-12-22 21:56）
+
+**结论：40 核双线舰队恢复成功，两条线都端到端产出证书。**
+
+| 线 | 架构 | 靶 | 结果 |
+|---|---|---|---|
+| GH 线 | 初版单 job 20 路并发 | grp02 | ❌ 20 路挤 4vCPU 超卖，20 个 TIMEOUT，仅 4 个提交 |
+| GH 线（修正） | **matrix 5 job × 4 路**（每 job 独占 4vCPU） | grp02 | ✅ job 全 completed，Proved **2 → 6**（+4，平台验证有延迟） |
+| Kaggle 线 | 5 worker × 4 核 = 20 核 | grp25 | ✅ 持续产出，Proved **96 → 152**（+56） |
+
+**关键教训**：GH 免费 runner 是 4vCPU，20 路并发会超卖导致 TIMEOUT（单 chunk 150s × 5 倍超卖 > 900s timeout）。正解是 matrix 开 5 个 job、每 job 4 路匹配核数——这才是真·20 核并行，而非单 runner 超卖。
+
+**运行中的 workflow**（可随时复核）：
+```bash
+# 触发双线
+gh workflow run dual-fleet.yml -R Barry-Wuu/goldbach-warzone-run -f line=both
+# 查 grp02（GH 线靶）
+P2M_API_KEY=$(cat /tmp/wz/key.txt) python3 -c "import json,p2m_ci_api,concurrent.futures as cf,collections;d=json.load(open('chunk_plan_grp02_p5_verify.json'));f=lambda k:p2m_ci_api.g('/theorems/'+d[k]['tid']).get('status');print(dict(collections.Counter(cf.ThreadPoolExecutor(12).map(f,d))))"
+# 查 grp25（Kaggle 线靶）
+P2M_API_KEY=$(cat /tmp/wz/key.txt) python3 -c "import json,p2m_ci_api,concurrent.futures as cf,collections;d=json.load(open('chunk_plan_grp25_p5_verify.json'));f=lambda k:p2m_ci_api.g('/theorems/'+d[k]['tid']).get('status');print(dict(collections.Counter(cf.ThreadPoolExecutor(12).map(f,d))))"
+```
+
+**安全**：`gh_fleet_driver.py` 与 `dual-fleet.yml` 均无明文 key（key/token 全走 secrets），已扫描确认。
