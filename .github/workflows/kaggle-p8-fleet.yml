@@ -51,7 +51,9 @@ jobs:
         run: |
           for i in 0 1 2 3 4; do
             python3 -m kaggle kernels delete -y "wubarry/p8-${{ inputs.grp }}-cert-worker-s${i}o5" 2>&1 || true
+            sleep 3
           done
+          sleep 5
 
       - name: Generate workers (key from CI secret, never in repo)
         if: ${{ inputs.action == 'start' }}
@@ -65,9 +67,22 @@ jobs:
       - name: Push 5 shard workers (20 cores)
         if: ${{ inputs.action == 'start' }}
         run: |
+          # Kaggle SaveKernel 有速率限制（连续快推会 429）：每条间隔 15s + 失败退避重试。
           for i in 0 1 2 3 4; do
-            python3 -m kaggle kernels push -p "kaggle_fleet/p8_${{ inputs.grp }}_shard${i}of5" -t 41400 2>&1
-            sleep 5
+            ok=0
+            for a in 1 2 3 4 5 6; do
+              if python3 -m kaggle kernels push -p "kaggle_fleet/p8_${{ inputs.grp }}_shard${i}of5" -t 41400 2>&1; then
+                ok=1
+                break
+              fi
+              echo "push s${i} 失败（可能 429），25s 后重试 (第 $a 次)"
+              sleep 25
+            done
+            if [ "$ok" != "1" ]; then
+              echo "s${i} push 最终失败"
+              exit 1
+            fi
+            sleep 15
           done
 
       - name: Commit launched marker (only once per grp)
