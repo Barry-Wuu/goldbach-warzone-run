@@ -6,9 +6,8 @@ name: chunks-grp12-25
 # 每个 job 按**完整 plan** 连续切片（p2m_run_shard.py），所以切片稳定、不会互相抢。
 # 每个 chunk 约 250-500 s 生成证书 + 提交核验；P2M_NOWAIT=1 表示提交完就退出，
 # 核验在平台侧继续跑，不占 runner 时间。
+# 战区已收官（2026-12-22）：cron 已停用，留 workflow_dispatch 以便补证。
 on:
-  schedule:
-    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 concurrency:

@@ -9,9 +9,8 @@ name: bootstrap-grp12-25
 #
 # publish 是**并行**的（实测 inflight=12 约 29 个/分钟），所以这里用固定大小的
 # worker 池当在飞闸门；每建一个就原子落盘 plan，跑挂了也不丢进度。
+# 战区已收官（2026-12-22）：cron 已停用，留 workflow_dispatch 以便复查/补建。
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 concurrency:
