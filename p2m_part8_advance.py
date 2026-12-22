@@ -77,7 +77,10 @@ def wf_has_active_run(wf):
                      'Accept': 'application/vnd.github+json'})
         r = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
         busy = {'in_progress', 'queued', 'pending', 'requested', 'waiting', 'action_required'}
+        self_id = os.environ.get('GITHUB_RUN_ID', '').strip()
         for it in r.get('workflow_runs', []):
+            if self_id and str(it.get('id')) == self_id:
+                continue
             if it.get('status') in busy:
                 return True
     except Exception as e:
@@ -158,6 +161,12 @@ def main():
             return 0
         if st != 'Proved':
             log('%s 父节点 status=%s（未收官），不推进' % (grp, st))
+            # 自愈看门狗：rechain 刚 dispatch 过下一轮就应看到 active run；
+            # 若没有（dispatch 失败/网络抖动），这里补一次，避免链条断掉。
+            wf_self = os.environ.get('P2M_WORKFLOW', '').strip() or ('sweep-%s-p8.yml' % grp)
+            if not a.force and not wf_has_active_run(wf_self):
+                ok_wd = gh_dispatch(wf_self, {'max_chunks': '96'})
+                log('watchdog: 无 active run，补 dispatch %s ok=%s' % (wf_self, ok_wd))
             return 0
 
     n = int(grp[3:])
