@@ -112,9 +112,26 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base):
     c3 = c3.replace("os.environ.get('KAGGLE_N', '4')", "'%d'" % 4)
     c3 = c3.replace("os.environ.get('KAGGLE_SHARD', '0')", "'%d'" % shard)
     c3 = c3.replace("os.environ.get('KAGGLE_NSHARD', '1')", "'%d'" % nshard)
+    c3 = c3.replace("os.environ.get('SCAN_INTERVAL', '90')", "'240'")
     cells[3]['source'] = c3.splitlines(keepends=True)
     c4 = ''.join(cells[4]['source'])
     c4 = c4.replace("PLAN = 'chunk_plan_grp05.json'", "PLAN = '%s'" % plan)
+    # 降扫描风暴：只查未提交/未完成的 key（不再每轮全量 400 请求），并发 16->6；
+    # 多会话错峰启动。否则 5 会话 × 400 条 / 90s 会把平台打到限流，拖慢 GH 线。
+    c4 = c4.replace(
+        "        with TPE(16) as ex:\n"
+        "            stats = list(ex.map(lambda k: node_status(_pi[k]['tid']), keys))\n"
+        "        added = 0\n"
+        "        for k, st in zip(keys, stats):",
+        "        with _lock:\n"
+        "            pend = [k for k in keys if k not in _submitted and k not in _done]\n"
+        "        with TPE(6) as ex:\n"
+        "            stats = list(ex.map(lambda k: node_status(_pi[k]['tid']), pend))\n"
+        "        added = 0\n"
+        "        for k, st in zip(pend, stats):")
+    c4 = c4.replace(
+        "threading.Thread(target=scan_loop, daemon=True).start()",
+        "time.sleep(KAGGLE_SHARD * 8 + 3)\nthreading.Thread(target=scan_loop, daemon=True).start()")
     c4 = c4.replace("P2M_GUARD_LINKS='grp05_open_links.json'",
                     "P2M_GUARD_LINKS='%s', P2M_DEF_FOK='15425888400', "
                     "P2M_DEF_EMIT='emit_cover20_tight_ext6.py', "
