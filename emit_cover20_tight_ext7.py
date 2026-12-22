@@ -109,17 +109,17 @@ if RUN5:
 # 多付 ~450B 的定义行，换来 20 块 × ~1.65KB 的重复字面量，净省 ~32KB）。
 out += [
     'def blockOK (start peOff Me fuel : Nat) (d : List Nat) : Bool :=',
-    '  RSFrame.seg start (start + peOff) Me (start - 8192) 0 d fuel &&',
+    '  RSFrame.seg start (start + peOff) Me (start - 8190) 0 d fuel &&',
     '    RSFrame.finOK start (start + 1000000) (start + peOff) Me',
     '',
     'theorem blockOK_cov (start peOff Me fuel : Nat) (hEven : start % 2 = 0) (d : List Nat)',
     '    (h : blockOK start peOff Me fuel d = true) :',
     '    ∀ n, start ≤ n → n < start + 1000000 → n % 2 = 0 → RSFrame.Cov n := by',
     '  simp only [blockOK, Bool.and_eq_true] at h',
-    '  have hI : RSFrame.Inv start (start - 8192) 0 :=',
-    '    RSFrame.inv_init start (start - 8192) (by omega) (by omega)',
+    '  have hI : RSFrame.Inv start (start - 8190) 0 :=',
+    '    RSFrame.inv_init start (start - 8190) (by omega) (by omega)',
     '  exact RSFrame.fin_sound start (start + 1000000) (start + peOff) Me h.2',
-    '    (RSFrame.seg_sound start (start + peOff) Me fuel (start - 8192) 0 d h.1 hI)',
+    '    (RSFrame.seg_sound start (start + peOff) Me fuel (start - 8190) 0 d h.1 hI)',
     '',
 ]
 for i, P in enumerate(blocks):

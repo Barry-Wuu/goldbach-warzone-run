@@ -159,7 +159,7 @@ def main():
         start = b0 * 1000000
         pe = start + peOff
         fin = start + 1000000
-        pos0 = start - 8192
+        pos0 = start - 8190
         if m.group(4) is not None:      # 裸 hex
             me = int(m.group(4), 16)
         else:                           # run5 表达式

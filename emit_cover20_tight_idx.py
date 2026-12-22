@@ -202,7 +202,7 @@ if not DATA:
 # ---- 通用块检查：blockOK 属于 RSData（**不在**框架里，框架只给 seg/finOK/Cov 等）----
 out += [
     'def blockOK (b peOff Me fuel : Nat) (d : List Nat) : Bool :=',
-    '  RSFrame.seg %s (%s + peOff) Me (%s - 8192) 0 d fuel &&' % (S('b'), S('b'), S('b')),
+    '  RSFrame.seg %s (%s + peOff) Me (%s - 8190) 0 d fuel &&' % (S('b'), S('b'), S('b')),
     '    RSFrame.finOK %s %s (%s + peOff) Me' % (S('b'), S1('b'), S('b')),
 ]
 out.append('def blkOK (i : Nat) : Bool :=')
@@ -214,11 +214,11 @@ out += [
     '    ∀ n, %s ≤ n → n < %s → n %% 2 = 0 → RSFrame.Cov n := by' % (S('b'), S1('b')),
     '  simp only [blockOK, Bool.and_eq_true] at h',
     ('  -- omega 只认线性表达式：先把 C 摊平成数值' if MC else ''),
-    '  have hI : RSFrame.Inv %s (%s - 8192) 0 := by' % (S('b'), S('b')),
+    '  have hI : RSFrame.Inv %s (%s - 8190) 0 := by' % (S('b'), S('b')),
     '    simp only [%s]' % BRIDGE,
     '    exact RSFrame.inv_init _ _ (by omega) (by omega)',
     '  exact RSFrame.fin_sound %s %s (%s + peOff) Me h.2' % (S('b'), S1('b'), S('b')),
-    '    (RSFrame.seg_sound %s (%s + peOff) Me fuel (%s - 8192) 0 d h.1 hI)' % (S('b'), S('b'), S('b')),
+    '    (RSFrame.seg_sound %s (%s + peOff) Me fuel (%s - 8190) 0 d h.1 hI)' % (S('b'), S('b'), S('b')),
 ]
 if DISPATCH == 'index':
     # 算术块号 + 一次定位：20 路分派 -> 1 条 exact
