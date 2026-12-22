@@ -1,0 +1,16 @@
+{
+ "verify_at": "2026-12-22 20:36 GMT+8",
+ "target": "grp25 part_5 剩余 194 Open chunk (父节点已 Proved, 仅作 Kaggle 驱动验证靶)",
+ "open_chunk_count": 194,
+ "b0_min": 54985960,
+ "b0_max": 54999980,
+ "kaggle_workers": [
+  "wubarry/grp25-p5-verify-s0o5",
+  "wubarry/grp25-p5-verify-s1o5",
+  "wubarry/grp25-p5-verify-s2o5",
+  "wubarry/grp25-p5-verify-s3o5",
+  "wubarry/grp25-p5-verify-s4o5"
+ ],
+ "baseline_status": "all Open at push time",
+ "check_cmd": "P2M_API_KEY=$(cat /tmp/wz/key.txt) python3 -c \"import json,p2m_ci_api,concurrent.futures as cf;d=json.load(open(\"chunk_plan_grp25_p5_verify.json\"));f=lambda k:p2m_ci_api.g(\"/theorems/\"+d[k][\"tid\"]).get(\"status\");print(dict(__import__(\"collections\").Counter(cf.ThreadPoolExecutor(12).map(f,d))))\""
+}
