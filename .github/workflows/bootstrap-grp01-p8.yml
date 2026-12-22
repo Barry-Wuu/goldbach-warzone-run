@@ -2,13 +2,6 @@ name: bootstrap-grp01-p8
 
 on:
   workflow_dispatch:
-    inputs:
-      stage:
-        description: 'links=只建 20 link / chunks=建 2000 chunk / all'
-        required: false
-        default: 'links'
-        type: choice
-        options: [links, chunks, all]
 
 concurrency:
   group: bootstrap-grp01-p8
@@ -25,6 +18,7 @@ env:
   P2M_LINK_BLOCKS: '2000'
   P2M_CHUNK: '20'
   P2M_TAG: p8
+  P2M_BOOT_WORKERS: '12'
 
 jobs:
   bootstrap:
@@ -57,12 +51,12 @@ jobs:
       - name: Install deps
         run: pip install numpy requests
 
-      - name: Bootstrap part_8 grp01 (20 link)
+      - name: Bootstrap 20 link (concurrent)
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          echo "=== 无 link 时建 20 link（--stage links 幂等：已存在的跳过）==="
-          python p2m_grp05_prep.py --stage ${{ inputs.stage }}
+          echo "=== 无 link 时并发建 20 link（幂等：已有/已存在的跳过）==="
+          python p2m_bootstrap_links_conc.py
 
       - name: Commit created link registry
         if: always()
@@ -71,7 +65,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add grp01_all_links_p8.json grp01_open_links_p8.json all_grp01_ids_p8.json chunk_plan_grp01_p8.json 2>/dev/null || true
+          git add grp01_all_links_p8.json grp01_open_links_p8.json parent_tids_grp01_p8.json 2>/dev/null || true
           git diff --cached --quiet && echo "no changes" && exit 0
           git commit -m "chore(grp01-p8): bootstrap 20 link nodes" || true
           for i in 1 2 3 4 5; do
