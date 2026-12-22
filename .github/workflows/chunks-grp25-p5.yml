@@ -14,6 +14,19 @@ on:
   schedule:
     - cron: '27,57 * * * *'
   workflow_dispatch:
+    inputs:
+      plan:
+        description: 'plan 文件名（默认 CI 半区；支援 KG 半区时用 chunk_plan_grp25_p5_kg_open.json）'
+        required: false
+        default: 'chunk_plan_grp25_p5_ci.json'
+      sort:
+        description: "P2M_SORT：b0-desc = 从高 b0 往低做（避免和 Kaggle 腿撞车）"
+        required: false
+        default: ''
+      shards:
+        description: '切片数'
+        required: false
+        default: '20'
 
 concurrency:
   group: chunks-grp25-p5
@@ -41,12 +54,13 @@ jobs:
       - name: Prove chunk shard
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
-          P2M_PLAN: chunk_plan_grp25_p5_ci.json
+          P2M_PLAN: ${{ github.event.inputs.plan || 'chunk_plan_grp25_p5_ci.json' }}
           P2M_NOWAIT: '1'
           P2M_WAIT_SEC: '30'
           P2M_WORKERS: '8'
+          P2M_SORT: ${{ github.event.inputs.sort || '' }}
         run: |
-          python p2m_run_shard.py ${{ matrix.shard }} 20
+          python p2m_run_shard.py ${{ matrix.shard }} ${{ github.event.inputs.shards || '20' }}
 
       - name: Upload state
         if: always()
