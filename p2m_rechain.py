@@ -141,8 +141,32 @@ def main():
     except Exception:
         pass
     if n <= 0:
-        log('no work left, stop chaining')
-        return 0
+        # chunk 全证了，但终局还要 link 归约 / 父归约（平台裁决有 1-4 分钟延迟）。
+        # 父节点仍未 Proved（前面已查），说明还没归约完，继续续跑让 sweep 再提交/等待；
+        # 用 idle 计数防死循环（同一 grp 最多 30 轮空转后停）。
+        grp = os.environ.get('P2M_GRP', 'grp')
+        idle_f = os.path.join(st_dir, 'rechain_idle_%s.json' % grp)
+        try:
+            idle = int(json.load(open(idle_f)))
+        except Exception:
+            idle = 0
+        if ptid and idle < 30:
+            try:
+                json.dump(idle + 1, open(idle_f, 'w'))
+            except Exception:
+                pass
+            log('chunks 已清空但父节点未 Proved —— 终局续跑第 %d 轮（link/父归约）' % (idle + 1))
+        else:
+            log('no work left, stop chaining' + (' (idle 超 30 轮)' if ptid else ''))
+            return 0
+    else:
+        # 有活干：重置 idle 计数
+        try:
+            idle_f = os.path.join(st_dir, 'rechain_idle_%s.json' % os.environ.get('P2M_GRP', 'grp'))
+            if os.path.exists(idle_f):
+                os.remove(idle_f)
+        except Exception:
+            pass
     if not wf:
         log('P2M_WORKFLOW 未设置——跳过 dispatch（不再默认续跑 grp19）')
         return 0
