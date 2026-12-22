@@ -160,3 +160,31 @@ print(collections.Counter(cf.ThreadPoolExecutor(12).map(f,d)))
 ### ⚠️ 持续风险提醒
 
 `gen_kaggle_fleet.py` 运行时会把 P2M key 内联进生成的 `worker.ipynb`。今后生成 worker 后，**切勿 `git add` 这些文件**；用完即删。若要彻底杜绝，应改为 Kaggle Secret 注入（但 CLI 无法建 Kaggle Secret，这是历史折中方案）。
+
+## 七、恢复 40 核双线舰队（2026-12-22 21:30）
+
+用户要求：转 public 后恢复"40 核舰队"。先纠正一个认知差：
+
+### 40 核的真实来源（转 public 不改变 Kaggle 上限）
+
+| 平台 | 上限 | 转 public 后 |
+|---|---|---|
+| Kaggle | 免费账号 5 会话×4 核 = 20 核（账号级硬限制，实测 `Maximum batch CPU session count of 5 reached`） | 不变 |
+| GitHub Actions | public 仓库分钟数免费不限量（每 job 4vCPU） | ✅ 从 private $12/月额度 → 免费 |
+
+**"40 核" = GH 线 20 路 + Kaggle 线 20 核，两条线打不同 grp 的 chunk。** 关键：此前 workflow 里 GH Actions 只做"驱动"（推 Kaggle worker），本身不算证书；转 public 后让 GH 自己跑 pipeline 才凑成第二条 20 核线。
+
+### 实现（commit b61ab8a）
+
+- `gh_fleet_driver.py`：GH 专用证书驱动。从 env `P2M_API_KEY` 读 key（**不依赖** `/tmp/wz/key.txt`，GH runner 上没有），提交前查平台跳过已 Proved，20 路并发调 pipeline，NOWAIT 提交即走。
+- `.github/workflows/dual-fleet.yml`：`line=gh|kaggle|both` 三选一 + 每 6 小时定时。
+  - GH 线：打 grp02 的 25 个 Open chunk（`chunk_plan_grp02_p5_verify.json`）。
+  - Kaggle 线：推 5 worker 打 grp25 剩余 Open chunk（`chunk_plan_grp25_p5_verify.json`）。
+  - 两线不同 grp，互不重复。key/token 全走 secrets。
+
+### 验证
+
+- **本地冒烟**（2 chunk）：rc=0，提交 PENDING → 数分钟后 `k3001` **Proved**，端到端链路（env key → pipeline → 提交 → 平台验证）跑通。
+- **云端**：`gh workflow run dual-fleet.yml -f line=gh` → run `51069805932`，`gh-certs` job 已启动。
+
+（最终 Proved 数待 workflow 完成后补录。）
