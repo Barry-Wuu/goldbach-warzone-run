@@ -1,0 +1,81 @@
+name: bootstrap-grp01-p8
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'links=只建 20 link / chunks=建 2000 chunk / all'
+        required: false
+        default: 'links'
+        type: choice
+        options: [links, chunks, all]
+
+concurrency:
+  group: bootstrap-grp01-p8
+  cancel-in-progress: false
+
+env:
+  P2M_GRP: grp01
+  P2M_PART: part_8
+  P2M_GRPBASE: '57000000'
+  P2M_PARENT_TID: bff19d8a-0cf0-5652-a883-7ce5d97812a0
+  # 优化结构：20 link × 100 chunk × 20 块（替代传统 80×25×20）
+  P2M_NLINK: '20'
+  P2M_NCHUNK: '100'
+  P2M_LINK_BLOCKS: '2000'
+  P2M_CHUNK: '20'
+  P2M_TAG: p8
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy requests
+
+      - name: Bootstrap part_8 grp01 (20 link)
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          echo "=== 无 link 时建 20 link（--stage links 幂等：已存在的跳过）==="
+          python p2m_grp05_prep.py --stage ${{ inputs.stage }}
+
+      - name: Commit created link registry
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add grp01_all_links_p8.json grp01_open_links_p8.json all_grp01_ids_p8.json chunk_plan_grp01_p8.json 2>/dev/null || true
+          git diff --cached --quiet && echo "no changes" && exit 0
+          git commit -m "chore(grp01-p8): bootstrap 20 link nodes" || true
+          for i in 1 2 3 4 5; do
+            git push && break
+            echo "push attempt $i failed, retry in 20s"
+            sleep 20
+          done
