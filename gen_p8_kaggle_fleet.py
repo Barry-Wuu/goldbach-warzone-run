@@ -29,8 +29,8 @@ FILES = [
     'verify_sol.py', 'p2m_block_search.py',
     'p2m_tpl_ext2.lean', 'p2m_tpl_ext3.lean', 'p2m_tpl_ext4.lean',
     'p2m_tpl_ext5.lean', 'p2m_tpl_ext6.lean',
-    # 下面三项按 grp 填
-    '@@PLAN@@', '@@LINKS@@', '@@INDEX@@',
+    # 下面两项按 grp 填（block_index 为可选，见 OPTIONAL）
+    '@@PLAN@@', '@@LINKS@@',
 ]
 
 CELL1 = '''# ===== 1. 拉取必要脚本（只拉源码，不 clone 大仓库）=====
