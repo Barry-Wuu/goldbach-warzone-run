@@ -1,0 +1,17 @@
+{
+ "verify_at": "2026-12-22 20:41 GMT+8",
+ "target": "grp02 part_5 range_1 父节点 Open，从零建的 25 个 chunk",
+ "chunk_count": 25,
+ "b0_min": 54040000,
+ "b0_max": 54040480,
+ "kaggle_workers": [
+  "wubarry/grp02-p5-verify-s0o5",
+  "wubarry/grp02-p5-verify-s1o5",
+  "wubarry/grp02-p5-verify-s2o5",
+  "wubarry/grp02-p5-verify-s3o5",
+  "wubarry/grp02-p5-verify-s4o5"
+ ],
+ "baseline": {
+  "Open": 25
+ }
+}
