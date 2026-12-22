@@ -40,7 +40,16 @@ push verify_shard4of5  OK
 - 私有 kernel 的 `status/logs/files` 接口返回 404/受限是已知现象，push 成功日志才是可靠凭据。
 - 证书产出是异步的（worker 有 11.5h budget），需稍后回看平台状态确认。
 
-### 验证证书产出的方法（下一会话执行）
+### ✅ 产出确认（2026-12-22 20:40，push 后约 4 分钟）
+
+```
+194 chunk 当前状态: {'Open': 188, 'Proved': 6}
+基线: 全 Open (Proved=0)
+```
+
+**从 0 → 6 个 Proved**，决定性证明改造后的仓库在零 CI 额度下，纯靠 Kaggle 20 核成功产出并通过了证书。链路验证完成。
+
+### 验证证书产出的方法（下一会话复核）
 
 ```bash
 cd /tmp/goldbach-warzone-run
