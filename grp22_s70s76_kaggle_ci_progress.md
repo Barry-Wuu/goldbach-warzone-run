@@ -194,3 +194,72 @@ grp24 part_4 只差 **1 个** chunk：link s69 的 k1702（区间 53954020-53954
 - `p2m_run_shard.py`：把 plan 切 N 片，单片顺序跑（CI 40 核舰队用）
 - `p2m_close_links.py`：按 plan 反查 link 的 chunk，全 Proved 就提归约 sketch
 - workflows：`chunks-grp24.yml`（收尾 10 个）、`chunks-grp24-fleet.yml`（52 片 x 20 并发）
+
+
+## grp12 / grp25 part_4 战役（2026-12-22）
+
+### 战区实况
+
+| 战区 | 父节点 | 区间 | Open link | 新建 chunk |
+|---|---|---|---|---|
+| grp12 | `9680fe12-2697-51e2-aa69-8e72d15d7488` | 53440000-53479999 | 13 (s52,s56,s63,s64,s66,s67,s70,s74,s75,s76,s78,s79,s80) | 325 |
+| grp25 | `8da63ae8-6065-5b0a-b085-a14e2b61535c` | 53960000-53999999 | 18 (s63-s80) | 460 |
+
+### 关键发现：官方 chunk 节点**只缺在 Open link 上**
+
+按全名精确普查（`/theorems?q=grp&limit=200&offset=N` 分页 + 全名正则匹配）：
+
+- grp12 part_4 已有 chunk k 段：1-1275 / 1301-1375 / 1401-1550 / 1601-1625 /
+  1676-1725 / 1751-1825 / 1901-1925 —— **恰好在每个 Open link 的 k 区间上断开**。
+- grp25 part_4 已有 chunk k 段：1-1550（连续）。
+- 也就是说：**已收口的 link 的官方 chunk 全在且已 Proved，Open link 的官方 chunk
+  一个都没有**（名字被 zone 计划预留成幽灵：submit 报 'already exists' 但节点不存在）。
+
+=> 结论：**不需要新建 1475 个节点**，只需给 Open link 补 25×(13+18)=775 个新 chunk
+（用 k>2000 的新段）。已建 785 个（多 10 个是早期探测留下的）。
+
+### 平台搜索是**分词**的 —— 必须全名精确匹配
+
+`/theorems?q=part_4_grp12_k1551` 会返回 **part_2** 的 k1551 节点（区块
+51455500-51455510），因为平台按 token 匹配。用 `endswith('_range_1_part_4_grp12_k1551')`
+过滤才拿得准。这条要是没发现，会得出「官方 chunk 全都存在且已证」的错误结论。
+
+### 头号教训：`_lock` 自死锁 —— 此前所有「平台串行」的结论都是假象
+
+`p2m_bootstrap_link_chunks.py` 里 `_lock = threading.Lock()`，而 `one()` 持有
+`_lock` 时又调用 `log()`（`log()` 内部 `with _lock`）—— **同线程重入普通 Lock =
+自死锁**。表现是：每完成第 10 个任务整个进程就卡死，日志停在第 10 行不动。
+
+由此得出的「平台 publish 是全局串行的、只有 2.4 个/分钟、建 1475 个节点要 10 小时」
+**完全是这个 bug 造成的测量假象**。改成 `threading.RLock()` 之后实测：
+
+- inflight=10：28.7 个/分钟
+- inflight=12：grp12 325 个 / 275 s = **54.4 个/分钟**；grp25 460 个 / 381 s = **58.5 个/分钟**
+
+平台 publish 本身是**完全并行**的（16 并发实测 54.7 s 建完 16 个，完成时刻跨度 0.5 s）。
+**教训：任何「平台很慢/是串行的」结论，必须先排除自己代码里的锁与竞态。**
+
+### 其余实操修正
+
+1. `token()` 刷新要加锁 + 重试：几十个线程同时发现 token 过期 -> 一起打
+   `/agent/refresh` -> 平台限流 -> 整个 worker 崩掉。
+2. kbase 必须**跨次运行稳定**（持久化到 `<plan>.meta.json`）。否则每次重跑
+   `kbase auto` 都会换一个段，造出一批重复节点。
+3. `kbase auto` = 平台已有 part_4 chunk 的 max k + 1001，避开幽灵预留名。
+4. `resolve_existing` 必须**校验块区间**：探测阶段建错区间的垃圾节点名字会被占掉，
+   只按名字收会拿到错证书的节点。
+5. 检索索引滞后：publish 完成几分钟后按名字才查得到 -> `ALREADY` 时要耐心回查
+   （本实现 wait=90 s），并且加一个短查询 `grp12_k25570` 兜底。
+6. `p2m_run_shard.py` 的切片必须基于**完整 plan**（不是「还没 Proved 的子集」），
+   否则后启动的 job 会和先启动的 job 抢同一批 chunk。
+7. **link 收口多数还是自动的**：25 个 chunk 全 Proved 后平台直接把 link 标成
+   Proved（实测 grp12 s52 在 25 个 chunk 齐了之后自动收口，分解树一直是空的）。
+
+### 舰队
+
+- `chunks-grp12-25.yml`：2 战区 x 50 片 = 100 job，max-parallel 40。
+  **账号并发上限实测就是 20**（100 个 job 里 20 in_progress / 80 queued），
+  所以实际是 20 并发。
+- 单 chunk 实测（本地 2 核）：20 块证书生成 503 s + 提交核验 158 s ACCEPTED；
+  CI runner 上约 5 min/chunk。
+- 785 个 chunk / 20 并发 ≈ **3.3 小时**。
