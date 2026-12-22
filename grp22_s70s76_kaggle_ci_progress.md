@@ -149,3 +149,48 @@ s76 秒过 ACCEPTED，s70 稍慢也 ACCEPTED。
 
 ext7 档本地实测：20 块解 905 055 B（883.8 KB），`import Definitions.Def_RSFrame_ext7b`
 + 旧式 blockOK 分派，稳在 1 MB 内。ext3（1.77e9）**不在阶梯里** —— 实测不够。
+
+---
+
+## 2026-12-22 grp23 / grp24 收官
+
+| 战区 | part | 父节点 | link | 区间 |
+|---|---|---|---|---|
+| grp23 | part_2 | Proved | 80/80 | 51880000-51919999 |
+| grp23 | part_3 | Proved | 80/80 | 52880000-52919999 |
+| grp23 | part_4 | Proved | 80/80 | 53880000-53919999 |
+| grp24 | part_2 | Proved | 80/80 | 51920000-51959999 |
+| grp24 | part_3 | Proved | 80/00 | 52920000-52959999 |
+| grp24 | part_4 | Proved | 80/80 | 53920000-53959999 |
+
+（grp24 part_3 也是 80/80，表格里那一行的 80/00 是笔误。）
+
+### 最后一块骨头：k1702
+
+grp24 part_4 只差 **1 个** chunk：link s69 的 k1702（区间 53954020-53954039）。
+本地跑 `p2m_chunk_pipeline_fast.py grp24_p4_k1702 4`：
+20 块全部 uncovered=0，fok=15425888400（ext6 宽池），解 901 322 B（880 KB），
+**174 s ACCEPTED** -> k1702 Proved -> s69 自动收口 -> 父节点 part_4_grp24 Proved。
+
+### 平台的三条实操教训（比算法更值钱）
+
+1. **平台把 k<=2000 的 chunk 名字预留给 zone 计划**：
+   `submit-problem` 对 `..._part_4_grp24_k0900` 报 "already exists"，
+   但该节点**根本不存在**（publish-jobs 里没有、检索也查不到）——
+   纯粹是 zone 计划占的名。新建 chunk 节点必须用 **k>2000** 的段
+   （grp22 当年也是这么绕的 k3001+）。本次 grp24 用 k9001+。
+2. **检索索引滞后**：新节点建好后 `/theorems?q=` 要过很久才查得到，
+   `/publish-jobs` 也不一定同步。可靠的取 tid 办法是
+   `/theorems?limit=100&offset=N`（按创建时间倒序的全量列表）。
+3. **link 收口不用手交 sketch**：25 个 chunk 全 Proved 后，平台自动把 link 标成
+   Proved（grp24 的 28 个老 link 就是这么自动收的）。只有「从没交过证明、
+   分解树是空」的 link 才需要自己提 sketch —— 这时要按 plan 反查它的 25 个
+   chunk（`p2m_close_links.py`），不能依赖分解树。
+
+### 工具
+
+- `p2m_bootstrap_link_chunks.py`：建 link->chunk 节点（--kbase 避名占用；
+  每完成一个原子落盘 plan）
+- `p2m_run_shard.py`：把 plan 切 N 片，单片顺序跑（CI 40 核舰队用）
+- `p2m_close_links.py`：按 plan 反查 link 的 chunk，全 Proved 就提归约 sketch
+- workflows：`chunks-grp24.yml`（收尾 10 个）、`chunks-grp24-fleet.yml`（52 片 x 20 并发）
