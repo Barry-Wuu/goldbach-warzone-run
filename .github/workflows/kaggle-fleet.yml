@@ -48,6 +48,17 @@ jobs:
             python3 -m kaggle kernels delete -y "wubarry/grp22-part4-s70s76-cert-worker-s${i}o5" 2>&1 || true
           done
 
+      - name: Generate workers (key from CI secret, never in repo)
+        # P2M key 只在 CI 里注入到生成的 notebook；仓库里**不能**存 key
+        # （本仓库是公开的，历史上就因为这个泄漏过一把 key）。
+        if: ${{ github.event.inputs.action == 'start' || github.event_name == 'schedule' }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python3 gen_grp22_kaggle_fleet.py
+          grep -q 'EMBEDDED_KEY' kaggle_fleet/grp22_shard0of5/worker.ipynb \
+            && echo 'notebook 已注入 key（生成物，不入库）'
+
       - name: Push 5 shard workers (20 cores)
         if: ${{ github.event.inputs.action == 'start' || github.event_name == 'schedule' }}
         run: |

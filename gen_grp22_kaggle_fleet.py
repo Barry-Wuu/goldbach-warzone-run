@@ -11,7 +11,13 @@ import json, os
 
 WD = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(WD, 'kaggle_fleet')
-P2M_KEY = open('/tmp/wz/key.txt').read().strip()
+# P2M key **只能从环境变量来**（CI: secrets.P2M_API_KEY；本地: export P2M_API_KEY=...）。
+# 绝不写进仓库：这份 notebook 会被 kaggle kernels push 上去，
+# 而仓库是**公开**的（Barry-Wuu/goldbach-warzone-run）。
+import os as _os
+P2M_KEY = (_os.environ.get('P2M_API_KEY') or '').strip()
+if not P2M_KEY:
+    raise SystemExit('P2M_API_KEY 未设置：不要把 key 硬编码进仓库')
 PLAN = 'chunk_plan_grp22_s70s76.json'
 NSHARD = 5
 
@@ -89,4 +95,4 @@ for i in range(NSHARD):
     }
     json.dump(meta, open(os.path.join(d, 'kernel-metadata.json'), 'w'), ensure_ascii=False, indent=1)
     print('built', d)
-print('P2M key embedded len =', len(P2M_KEY))
+print('P2M key injected len =', len(P2M_KEY), '(not printed)')
