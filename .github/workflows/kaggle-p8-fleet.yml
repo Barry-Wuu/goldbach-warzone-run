@@ -47,7 +47,7 @@ jobs:
           python3 -m kaggle kernels list --user wubarry >/dev/null
 
       - name: Stop old workers for ${{ inputs.grp }}
-        if: ${{ inputs.action == 'start' || inputs.action == 'stop' }}
+        if: ${{ inputs.action == 'stop' }}
         run: |
           for i in 0 1 2 3 4; do
             python3 -m kaggle kernels delete -y "wubarry/p8-${{ inputs.grp }}-cert-worker-s${i}o5" 2>&1 || true
@@ -66,24 +66,29 @@ jobs:
 
       - name: Push 5 shard workers (20 cores)
         if: ${{ inputs.action == 'start' }}
+        timeout-minutes: 45
         run: |
-          # Kaggle SaveKernel 有速率限制（连续快推会 429）：每条间隔 15s + 失败退避重试。
-          for i in 0 1 2 3 4; do
-            ok=0
-            for a in 1 2 3 4 5 6; do
-              if python3 -m kaggle kernels push -p "kaggle_fleet/p8_${{ inputs.grp }}_shard${i}of5" -t 41400 2>&1; then
-                ok=1
-                break
+          # Kaggle SaveKernel 限流很紧（连续推会 429）：已经推成功的跳过，
+          # 其余反复重试直到 5 个齐或总时长耗尽（不再因单条 429 直接失败）。
+          GRP="${{ inputs.grp }}"
+          d0=0; d1=0; d2=0; d3=0; d4=0
+          end=$((SECONDS+2000))
+          while [ $((d0+d1+d2+d3+d4)) -lt 5 ] && [ $SECONDS -lt $end ]; do
+            for i in 0 1 2 3 4; do
+              eval "cur=\$d$i"
+              [ "$cur" = "1" ] && continue
+              if python3 -m kaggle kernels push -p "kaggle_fleet/p8_${GRP}_shard${i}of5" -t 41400 2>&1; then
+                echo "pushed s${i}"
+                eval "d$i=1"
+              else
+                echo "s${i} push 失败（429 限流），稍后重试"
               fi
-              echo "push s${i} 失败（可能 429），25s 后重试 (第 $a 次)"
               sleep 25
             done
-            if [ "$ok" != "1" ]; then
-              echo "s${i} push 最终失败"
-              exit 1
-            fi
-            sleep 15
+            [ $((d0+d1+d2+d3+d4)) -lt 5 ] && sleep 60
           done
+          echo "pushed: s0=$d0 s1=$d1 s2=$d2 s3=$d3 s4=$d4"
+          [ $((d0+d1+d2+d3+d4)) -eq 5 ]
 
       - name: Commit launched marker (only once per grp)
         if: ${{ inputs.action == 'start' }}
