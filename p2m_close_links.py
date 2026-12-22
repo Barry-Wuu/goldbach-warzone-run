@@ -143,8 +143,10 @@ def main():
                 sts = list(ex.map(lambda c: g('/theorems/' + c['theorem_id']).get('status'), ch))
             if all(x == 'Proved' for x in sts):
                 src_items = []
-                for c in ch:
-                    lo, hi = bounds_of(c['theorem_id'])
+                # 25 个 chunk 的区间界要 25 次 API 调用，串行太慢 -> 并发取
+                with ThreadPoolExecutor(max_workers=12) as ex:
+                    bs = list(ex.map(lambda c: bounds_of(c['theorem_id']), ch))
+                for c, (lo, hi) in zip(ch, bs):
                     src_items.append((lo, hi, c.get('theorem_name'), c['theorem_id']))
         else:
             pc = bylink.get('s%02d' % s, [])
@@ -153,8 +155,9 @@ def main():
                     sts = list(ex.map(lambda kv: g('/theorems/' + kv[1]['tid']).get('status'), pc))
                 if all(x == 'Proved' for x in sts):
                     src_items = []
-                    for (key, v) in pc:
-                        lo, hi = bounds_of(v['tid'])
+                    with ThreadPoolExecutor(max_workers=12) as ex:
+                        bs = list(ex.map(lambda kv: bounds_of(kv[1]['tid']), pc))
+                    for (key, v), (lo, hi) in zip(pc, bs):
                         k = int(key.split('_k')[-1])
                         src_items.append((lo, hi,
                                           '%s.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_k%04d'
