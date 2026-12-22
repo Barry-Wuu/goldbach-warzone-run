@@ -112,6 +112,31 @@ def check_links_cover(links, lo_b, hi_b):
             return False
         c['blo'], c['bhi'], c['status'] = b
     links.sort(key=lambda c: c['blo'])
+    # 区间去重：幽灵预留名的变体 link（s72b）与官方名（s72）区间相同，
+    # 两个都留在列表里会让切分点退化（bound == 上一个 link 的 blo），
+    # 归约证明既切不出有效区间也不连续。保留已证的那一个，
+    # 同为已证时保留官方名（无字母后缀）。
+    dedup = []
+    for c in links:
+        prev = None
+        for d in dedup:
+            if d['blo'] == c['blo'] and d['bhi'] == c['bhi']:
+                prev = d
+                break
+        if prev is None:
+            dedup.append(c)
+            continue
+        def _rank(x):
+            m = re.search(r'_s(\d+)([a-z]?)$', x.get('name') or '')
+            return (0 if x.get('status') == 'Proved' else 1,
+                    1 if (m.group(2) if m else '') else 0,
+                    x.get('name') or '')
+        if _rank(c) < _rank(prev):
+            dedup[dedup.index(prev)] = c
+        else:
+            log('link 区间重复，丢弃 %s（保留 %s）' % (c.get('name'), prev.get('name')))
+    links = dedup
+    links.sort(key=lambda c: c['blo'])
     ok = True
     if links[0]['blo'] != lo_b or links[-1]['bhi'] != hi_b:
         log('link 区间没盖住父区间 [%d,%d)：实际 [%d,%d)'

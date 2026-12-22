@@ -44,7 +44,7 @@ jobs:
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          python p2m_parent_proof.py --parent-tid 3a173c75-95ab-5e16-8da9-532e1a792816 \
+          python p2m_parent_proof.py --parent-tid ed865f0f-cb84-5797-921f-fd0d90e7869c \
             --parent-name grp25_p5 --links-file grp25_p5_links.json --submit || true
 
       - name: Report
@@ -52,4 +52,4 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
           python p2m_warzone_report.py --grp grp25 --part part_5 --plan chunk_plan_grp25_p5.json \
-            --parent-tid 3a173c75-95ab-5e16-8da9-532e1a792816
+            --parent-tid ed865f0f-cb84-5797-921f-fd0d90e7869c
