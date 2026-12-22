@@ -116,6 +116,29 @@ def scan_existing_k(grp, part):
     return sorted(ks)
 
 
+def scan_existing_map(grp, part):
+    """权威扫描：把该 part 已存在的 chunk 节点建成 {k: tid} 映射。
+
+    为什么需要：平台的**检索索引**会滞后好几分钟，而 zone 计划与我们并发发布
+    同名 chunk 时，submit 报 already exists 但按名字回查 90s 都查不到，
+    于是误判成「建不出来」。/theorems?q= + offset 分页不受索引影响，扫一遍即可。
+    """
+    pat = re.compile(r'range_1_' + part + r'_' + grp + r'_k([0-9]+)$')
+    total = a.g('/theorems?q=%s&limit=200&offset=0&view=compact' % grp).get('total') or 0
+    out = {}
+
+    def page(off):
+        return a.g('/theorems?q=%s&limit=200&offset=%d&view=compact' % (grp, off))
+
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        for res in ex.map(page, range(0, total, 200)):
+            for t in (res.get('theorems') or []):
+                m = pat.search(t.get('theorem_name') or '')
+                if m:
+                    out[int(m.group(1))] = t.get('theorem_id')
+    return out
+
+
 def scan_links(grp, part):
     pat = re.compile(r'range_1_' + part + r'_' + grp + r'_s(\d+)$')
     out = {}
@@ -266,6 +289,10 @@ def main():
     failed = []
     link_tids = {}
 
+    # 权威扫描建映射：避免被滞后的检索索引误判成「已存在」
+    EXIST = scan_existing_map(a_.grp, a_.part)
+    log('权威扫描：%s %s 已有 %d 个 chunk 节点' % (a_.grp, a_.part, len(EXIST)))
+
     if a_.with_links:
         # link 节点（500 块）先行：chunk 是它的子节点，先建父再建子
         ltasks = [(s, a_.base + (s - 1) * LINK_BLOCKS) for s in links]
@@ -357,7 +384,7 @@ def main():
         name = prefix + '_' + tname
         full_short = name.split('.', 1)[1]
         t0 = time.time()
-        tid = resolve_existing(k, b0)
+        tid = EXIST.get(k) or resolve_existing(k, b0)
         st = 'exists' if tid else None
         if not tid:
             tid = submit_one(name, full_short, b0, b0 + CHUNK,
@@ -368,7 +395,7 @@ def main():
         if tid == 'ALREADY':
             # 平台报 already exists，但节点可能根本不存在（zone 计划预留的**幽灵名**）。
             # 先快速回查（索引滞后），查不到就换备用 k 段另建一个同区间节点。
-            tid = resolve_existing(k, b0, wait=20)
+            tid = resolve_existing(k, b0, wait=5)
             st = 'dup-fixed' if tid else 'dup-bad'
             if not tid:
                 # 多级备用 k 段：真幽灵名（zone 计划预留但迟迟不发布）时另建同区间节点
