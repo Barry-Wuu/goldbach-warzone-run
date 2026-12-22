@@ -2,11 +2,15 @@
 # -*- coding: utf-8 -*-
 """分片驱动：把 plan 里的 chunk 切成 N 片，每个 runner 跑一片。
 
-用法:
-    python p2m_run_shard.py <shard> <nshards>
+分片规则（**必须稳定**）：
+    按 plan 的 key 排序后**连续切片**（每个 runner 拿到一段连续的块区间，
+    证书生成共享基准素数表的命中率更高）。
 
-分片规则：按 plan 的 key 排序后**连续切片**（每个 runner 拿到一段连续的块区间，
-证书生成共享基准素数表的命中率更高）。单个 chunk 失败不中断整片。
+    注意：切片一定要基于**完整 plan**，而不是「还没 Proved 的子集」。
+    后启动的 job 如果按剩余子集切片，会和先启动的 job 抢同一批 chunk，
+    既浪费算力又可能同时向同一个节点提交证明。
+
+单个 chunk 失败不中断整片。
 """
 import json, os, subprocess, sys, time
 
@@ -25,7 +29,17 @@ def main():
     nshards = int(sys.argv[2])
     plan = json.load(open(PLAN, encoding='utf-8'))
     keys = sorted(plan.keys())
-    # 只跑还没 Proved 的（省掉重算）——并发查，别一个一个串行等
+    # 稳定切片：基于完整 plan 的 key 列表
+    per = (len(keys) + nshards - 1) // nshards
+    mine = keys[shard * per:(shard + 1) * per]
+    log('shard %d/%d: plan %d 条 -> 本片 %d (%s .. %s)'
+        % (shard, nshards, len(keys), len(mine),
+           mine[0] if mine else '-', mine[-1] if mine else '-'))
+    if not mine:
+        log('本片为空，退出')
+        return
+
+    # 并发查状态，已 Proved 的直接跳过
     from concurrent.futures import ThreadPoolExecutor
     sys.path.insert(0, WD)
     from p2m_ci_api import g
@@ -36,27 +50,23 @@ def main():
         except Exception:
             return 'ERR'
 
-    with ThreadPoolExecutor(max_workers=16) as ex:
-        sts = list(ex.map(st_of, keys))
-    todo = [k for k, s in zip(keys, sts) if s != 'Proved']
-    per = (len(todo) + nshards - 1) // nshards
-    mine = todo[shard * per:(shard + 1) * per]
-    log('shard %d/%d: 待证 %d -> 本片 %d (%s .. %s)'
-        % (shard, nshards, len(todo), len(mine),
-           mine[0] if mine else '-', mine[-1] if mine else '-'))
-    ok = fail = 0
-    for i, k in enumerate(mine):
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        sts = list(ex.map(st_of, mine))
+    todo = [k for k, s in zip(mine, sts) if s != 'Proved']
+    log('本片 %d 条，其中 %d 条待证' % (len(mine), len(todo)))
+    ok = fail = skip = 0
+    for i, k in enumerate(todo):
         t0 = time.time()
         r = subprocess.run([sys.executable, os.path.join(WD, 'p2m_chunk_pipeline_fast.py'),
                             k, WORKERS], cwd=WD)
         dt = time.time() - t0
         if r.returncode == 0:
             ok += 1
-            log('  [%d/%d] %s ok (%.0fs)' % (i + 1, len(mine), k, dt))
+            log('  [%d/%d] %s ok (%.0fs)' % (i + 1, len(todo), k, dt))
         else:
             fail += 1
-            log('  [%d/%d] %s FAIL rc=%d (%.0fs)' % (i + 1, len(mine), k, r.returncode, dt))
-    log('本片结束：ok=%d fail=%d' % (ok, fail))
+            log('  [%d/%d] %s FAIL rc=%d (%.0fs)' % (i + 1, len(todo), k, r.returncode, dt))
+    log('本片结束：ok=%d fail=%d skip=%d' % (ok, fail, len(mine) - len(todo)))
 
 
 if __name__ == '__main__':

@@ -1,8 +1,11 @@
 name: chunks-grp12-25
 
-# grp12 / grp25 part_4 的 chunk 证书舰队：2 个战区 x 20 片 = 40 job，
-# max-parallel 20 => 40 核。每片顺序跑若干 chunk（p2m_run_shard 按 plan 里
-# 未 Proved 的 chunk 切分，已证的自动跳过）。
+# grp12 / grp25 part_4 的 chunk 证书舰队。
+#
+# 规模：2 个战区 x 50 片 = 100 个 job，max-parallel 40（公开仓库的并发 job 上限是 60）。
+# 每个 job 按**完整 plan** 连续切片（p2m_run_shard.py），所以切片稳定、不会互相抢。
+# 每个 chunk 约 250-500 s 生成证书 + 提交核验；P2M_NOWAIT=1 表示提交完就退出，
+# 核验在平台侧继续跑，不占 runner 时间。
 on:
   schedule:
     - cron: '*/10 * * * *'
@@ -15,13 +18,15 @@ concurrency:
 jobs:
   chunk:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 200
     strategy:
       fail-fast: false
-      max-parallel: 20
+      max-parallel: 40
       matrix:
         grp: [grp12, grp25]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+               20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+               38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49]
     steps:
       - uses: actions/checkout@v4
 
@@ -37,10 +42,10 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
           P2M_PLAN: chunk_plan_${{ matrix.grp }}.json
           P2M_NOWAIT: '1'
-          P2M_WAIT_SEC: '0'
-          P2M_WORKERS: '4'
+          P2M_WAIT_SEC: '30'
+          P2M_WORKERS: '8'
         run: |
-          python p2m_run_shard.py ${{ matrix.shard }} 20
+          python p2m_run_shard.py ${{ matrix.shard }} 50
 
       - name: Upload state
         if: always()
@@ -49,3 +54,22 @@ jobs:
           name: state-${{ matrix.grp }}-${{ matrix.shard }}
           path: state/
           if-no-files-found: ignore
+
+  report:
+    needs: chunk
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Report
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python p2m_warzone_report.py --grp grp12 --part part_4 --plan chunk_plan_grp12.json --parent-tid 9680fe12-2697-51e2-aa69-8e72d15d7488
+          python p2m_warzone_report.py --grp grp25 --part part_4 --plan chunk_plan_grp25.json --parent-tid 8da63ae8-6065-5b0a-b085-a14e2b61535c
