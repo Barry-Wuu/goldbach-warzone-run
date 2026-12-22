@@ -19,7 +19,8 @@ def main():
     ap.add_argument('--part', required=True)
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
-    pat = re.compile(r'range_1_' + a.part + r'_' + a.grp + r'_s(\d+)$')
+    # 标签可能带字母后缀（幽灵预留名的 '<s>b' 变体），纯数字正则会漏
+    pat = re.compile(r'range_1_' + a.part + r'_' + a.grp + r'_s(\d+)([a-z]?)$')
 
     def page(off):
         return g('/theorems?q=%s&limit=200&offset=%d&view=compact' % (a.grp, off))
@@ -31,7 +32,8 @@ def main():
             for t in (res.get('theorems') or []):
                 m = pat.search(t.get('theorem_name') or '')
                 if m:
-                    out['s%s' % m.group(1)] = {
+                    lab = 's%s%s' % (m.group(1), m.group(2) or '')
+                    out[lab] = {
                         'name': t.get('theorem_name'), 'tid': t.get('theorem_id'),
                         'status': t.get('status')}
     p = os.path.join(WD, a.out)

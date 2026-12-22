@@ -28,7 +28,12 @@ def log(*a):
 
 
 def scan_links(grp, part):
-    pat = re.compile(r'range_1_' + part + r'_' + grp + r'_s(\d+)$')
+    """扫出该 part 的全部 link 节点，key 用**标签**（'s72' / 's72b'）。
+
+    标签可能带字母后缀：官方名被 zone 计划预留成幽灵时，会另建 '<s>b' 变体
+    （仓库先例 grp11_s01b / s03b / s04b），纯数字正则会漏掉它们。
+    """
+    pat = re.compile(r'range_1_' + part + r'_' + grp + r'_s(\d+)([a-z]?)$')
     out = {}
     off = 0
     while off < 20000:
@@ -37,8 +42,9 @@ def scan_links(grp, part):
         for t in ts:
             m = pat.search(t.get('theorem_name') or '')
             if m:
-                out[int(m.group(1))] = (t.get('theorem_id'), t.get('status'),
-                                         t.get('theorem_name'))
+                lab = 's' + m.group(1) + (m.group(2) or '')
+                out[lab] = (t.get('theorem_id'), t.get('status'),
+                            t.get('theorem_name'))
         if len(ts) < 200:
             break
         off += 200
@@ -130,8 +136,13 @@ def main():
         bylink.setdefault(v['link'], []).append((key, v))
     only = set(x.strip() for x in a.only.split(',') if x.strip())
     stat = {'proved': 0, 'ready': 0, 'wait': 0, 'nochunks': 0}
-    todo = [s for s in sorted(links) if links[s][1] != 'Proved'
-             and (not only or ('s%02d' % s) in only or str(s) in only)]
+    def _skey(lab):
+        # 排序用数字部分，标签变体（s72b）排在 s72 后面
+        m = re.match(r's(\d+)([a-z]?)$', lab)
+        return (int(m.group(1)) if m else 0, m.group(2) if m else '')
+
+    todo = [s for s in sorted(links, key=_skey) if links[s][1] != 'Proved'
+             and (not only or s in only or ('s%02d' % int(s[1:])) in only)]
     with ThreadPoolExecutor(max_workers=12) as ex:
         trees = dict(zip(todo, ex.map(lambda s: tree(links[s][0]), todo)))
     for s in todo:
@@ -149,7 +160,7 @@ def main():
                 for c, (lo, hi) in zip(ch, bs):
                     src_items.append((lo, hi, c.get('theorem_name'), c['theorem_id']))
         else:
-            pc = bylink.get('s%02d' % s, [])
+            pc = bylink.get(s, [])
             if pc:
                 with ThreadPoolExecutor(max_workers=12) as ex:
                     sts = list(ex.map(lambda kv: g('/theorems/' + kv[1]['tid']).get('status'), pc))
@@ -163,7 +174,7 @@ def main():
                                           '%s.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_k%04d'
                                           % (P, a.part, a.grp, k), v['tid']))
         if not src_items:
-            stat['wait' if ch or bylink.get('s%02d' % s) else 'nochunks'] += 1
+            stat['wait' if ch or bylink.get(s) else 'nochunks'] += 1
             continue
         src_items.sort(key=lambda x: (x[0] if x[0] is not None else 0))
         src, lo, hi = build_sketch(tid, src_items)

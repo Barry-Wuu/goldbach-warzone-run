@@ -89,6 +89,10 @@ def build_worker(shard, nshard, plan_name, grp, part, b64, nworkers, key):
     c4 = c4.replace("PLAN = 'chunk_plan_grp05.json'", "PLAN = '%s'" % plan_name)
     c4 = c4.replace("P2M_GUARD_LINKS='grp05_open_links.json'", "P2M_GUARD_LINKS=''")
     c4 = c4.replace("P2M_BLOCK_INDEX='block_index_grp05.json'", "P2M_BLOCK_INDEX='block_index.json'")
+    # plan 里的 '__links__' 是元信息（没有 b0），必须从分片键里剔除
+    c4 = c4.replace("_all_keys = sorted(_pi, key=lambda k: _pi[k]['b0'])",
+                    "_all_keys = sorted((k for k in _pi if not k.startswith('__')), "
+                    "key=lambda k: _pi[k]['b0'])")
     cells[4]['source'] = c4.splitlines(keepends=True)
     return nb
 
