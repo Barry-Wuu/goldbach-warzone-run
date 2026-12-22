@@ -263,3 +263,29 @@ grp24 part_4 只差 **1 个** chunk：link s69 的 k1702（区间 53954020-53954
 - 单 chunk 实测（本地 2 核）：20 块证书生成 503 s + 提交核验 158 s ACCEPTED；
   CI runner 上约 5 min/chunk。
 - 785 个 chunk / 20 并发 ≈ **3.3 小时**。
+
+### 收官结果（2026-12-22 11:55 UTC）
+
+| 战区 | chunk | link | 父节点 |
+|---|---|---|---|
+| grp12 part_4 | 325/325 Proved | 80/80 Proved | `9680fe12-2697-51e2-aa69-8e72d15d7488` **Proved** |
+| grp25 part_4 | 450/450 Proved | 80/80 Proved | `8da63ae8-6065-5b0a-b085-a14e2b61535c` **Proved** |
+
+两战区的 part_2 / part_3 / part_4 **全部 Proved**，与 grp22 / grp23 / grp24 口径一致。
+part_5-part_9 在**所有**战区（含已收官的 grp22/23/24）都是 0 link 的空壳，不在项目口径内。
+
+### 舰队实测吞吐
+
+- 建节点（本地两个进程并行，inflight=12）：**54-58 个/分钟**，785 个共 11 分钟。
+- chunk 证明（GitHub Actions，账号并发上限 20）：**10.6-12.8 个/分钟**，
+  775 个约 70 分钟跑完；CI runner（4 核）单 chunk **124 s**（本地 2 核 503 s）。
+- 100 个 job 全部 completed，0 failed。
+- link 归约 sketch：每个 link 6.5 KB，13 + 18 = 31 个，全部 SKETCH_ACCEPTED。
+
+### link 收口：分解树为空时**必须自己提 sketch**
+
+grp12/grp25 的 Open link 分解树全是空的（从没交过证明）。25 个 chunk 全 Proved
+之后平台**没有**自动把 link 标成 Proved —— 必须用 `p2m_close_links.py --submit`
+提交「import 25 个 chunk 定理 + 嵌套 by_cases 分派 b」的归约 sketch。
+（此前 grp22/grp24 的老 link 是自动收的，因为它们交过证明、分解树已建立。）
+父节点则相反：**80/80 link 全 Proved 后平台自动把父节点标成 Proved**，不需要手交。
