@@ -1,0 +1,97 @@
+name: kaggle-p8-fleet
+
+# part_8 的 Kaggle 20 核线（5 会话 × 4 核），与 GH Actions 并发线组成 40 核。
+# 输入 grp（grp01..grp25）；由 p2m_part8_advance.py 在推进到下一个 grp 时自动
+# dispatch（也可手动），负责：删旧 worker → 生成 5 个分片 notebook → push 拉起。
+on:
+  workflow_dispatch:
+    inputs:
+      grp:
+        description: '目标 grp（grp01..grp25）'
+        required: true
+        default: 'grp01'
+      action:
+        description: 'start=删旧+推5个worker / stop=删5个worker / status=查状态'
+        required: true
+        default: 'start'
+        type: choice
+        options: [start, stop, status]
+
+concurrency:
+  group: kaggle-p8-fleet
+  cancel-in-progress: false
+
+jobs:
+  kaggle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install kaggle CLI
+        run: pip install kaggle six
+
+      - name: Configure Kaggle credentials
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+        run: |
+          mkdir -p ~/.kaggle
+          printf '%s' "$KAGGLE_TOKEN" > ~/.kaggle/access_token
+          chmod 600 ~/.kaggle/access_token
+          python3 -m kaggle kernels list --user wubarry >/dev/null
+
+      - name: Stop old workers for ${{ inputs.grp }}
+        if: ${{ inputs.action == 'start' || inputs.action == 'stop' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels delete -y "wubarry/p8-${{ inputs.grp }}-cert-worker-s${i}o5" 2>&1 || true
+          done
+
+      - name: Generate workers (key from CI secret, never in repo)
+        if: ${{ inputs.action == 'start' }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python3 gen_p8_kaggle_fleet.py --grp "${{ inputs.grp }}" --nshard 5 --workers 4
+          grep -q 'EMBEDDED_KEY' kaggle_fleet/p8_${{ inputs.grp }}_shard0of5/worker.ipynb \
+            && echo 'notebook 已注入 key（生成物，不入库）'
+
+      - name: Push 5 shard workers (20 cores)
+        if: ${{ inputs.action == 'start' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels push -p "kaggle_fleet/p8_${{ inputs.grp }}_shard${i}of5" -t 41400 2>&1
+            sleep 5
+          done
+
+      - name: Commit launched marker (only once per grp)
+        if: ${{ inputs.action == 'start' }}
+        run: |
+          f="p8_kaggle_${{ inputs.grp }}.json"
+          if [ ! -f "$f" ]; then
+            python3 - "$f" "${{ inputs.grp }}" <<'PY'
+          import json, sys, time
+          f, grp = sys.argv[1], sys.argv[2]
+          json.dump({'grp': grp, 'nshard': 5, 'workers': 4,
+                     'slugs': ['wubarry/p8-%s-cert-worker-s%do5' % (grp, i) for i in range(5)],
+                     'pushed_at': time.strftime('%Y-%m-%d %H:%M:%S')},
+                    open(f, 'w'), ensure_ascii=False, indent=1)
+          PY
+            git config user.name 'prove2me-bot'
+            git config user.email 'bot@prove2me.local'
+            git add "$f"
+            git diff --staged --quiet || (git commit -m "chore(kaggle-p8): launch 20-core fleet for ${{ inputs.grp }}" && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
+          fi
+
+      - name: Status
+        if: ${{ inputs.action == 'status' }}
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels status "wubarry/p8-${{ inputs.grp }}-cert-worker-s${i}o5" 2>&1 || true
+          done

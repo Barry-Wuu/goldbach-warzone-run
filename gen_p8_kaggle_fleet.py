@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""生成 part_8 某 grp 的 5 个 Kaggle 分片 worker notebook + kernel-metadata。
+
+基于 kaggle_worker_grp05.ipynb 模板改造（与 gen_grp22_kaggle_fleet.py 同套路）：
+  - PLAN -> chunk_plan_<grp>_p8.json
+  - 守卫 -> <grp>_open_links_p8.json / block_index_<grp>_p8.json
+  - 档位 -> ext6（fOK 15425888400 / RSFrame_lib / RUN5 压缩，与 CI chunk job 一致）
+  - P2M key 内嵌（私有 notebook；Kaggle 账号无 Secret，CLI 也建不了）
+  - KAGGLE_NSHARD=5，shard 0..4；生成物在 kaggle_fleet/ 下被 .gitignore 忽略
+
+用法：
+  P2M_API_KEY=... python3 gen_p8_kaggle_fleet.py --grp grp01 [--nshard 5] [--workers 4]
+"""
+import argparse, json, os
+
+WD = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(WD, 'kaggle_fleet')
+P2M_KEY = (os.environ.get('P2M_API_KEY') or '').strip()
+if not P2M_KEY:
+    raise SystemExit('P2M_API_KEY 未设置：不要把 key 硬编码进仓库')
+
+FILES = [
+    'p2m_ci_api.py', 'p2m_chunk_pipeline_fast.py', 'p2m_block_cover_fast.py',
+    'p2m_pack_tight23.py', 'p2m_gen.py', 'p2m_gen_fast.py', 'p2m_fastfactor.py',
+    'emit_cover20_tight_ext2.py', 'emit_cover20_tight_ext3.py',
+    'emit_cover20_tight_ext4.py', 'emit_cover20_tight_ext5.py',
+    'emit_cover20_tight_ext6.py',
+    'verify_sol.py', 'p2m_block_search.py',
+    'p2m_tpl_ext2.lean', 'p2m_tpl_ext3.lean', 'p2m_tpl_ext4.lean',
+    'p2m_tpl_ext5.lean', 'p2m_tpl_ext6.lean',
+    # 下面三项按 grp 填
+    '@@PLAN@@', '@@LINKS@@', '@@INDEX@@',
+]
+
+CELL1 = '''# ===== 1. 拉取必要脚本（只拉源码，不 clone 大仓库）=====
+import os, sys, urllib.request, time
+
+WD = '/kaggle/working/wz'
+os.makedirs(WD, exist_ok=True)
+os.chdir(WD)
+sys.path.insert(0, WD)
+
+REPO = 'https://raw.githubusercontent.com/Barry-Wuu/goldbach-warzone-run/main'
+FILES = %s
+
+# 可选：区块索引文件；缺失时守卫自动降级，不阻塞开跑。
+OPTIONAL = [%s]
+
+def fetch(name, required=True):
+    url = REPO + '/' + name
+    last = None
+    for _ in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                data = r.read()
+            with open(name, 'wb') as f:
+                f.write(data)
+            return name, len(data)
+        except Exception as e:
+            last = e
+            time.sleep(3)
+    if not required:
+        print('%%-34s optional, skip (%%s)' %% (name, str(last)[:60]))
+        return name, 0
+    raise RuntimeError('fetch %%s failed: %%r' %% (name, last))
+
+for n in FILES:
+    print('%%-34s %%d bytes' %% fetch(n))
+for n in OPTIONAL:
+    fetch(n, required=False)
+print('all files ready in', WD)
+'''
+
+tpl = json.load(open(os.path.join(WD, 'kaggle_worker_grp05.ipynb')))
+
+
+def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base):
+    nb = json.loads(json.dumps(tpl))
+    cells = nb['cells']
+    plan = 'chunk_plan_%s_p8.json' % grp
+    links = '%s_open_links_p8.json' % grp
+    index = 'block_index_%s_p8.json' % grp
+    files = [f.replace('@@PLAN@@', plan).replace('@@LINKS@@', links)
+             .replace('@@INDEX@@', index) for f in FILES]
+
+    cells[0]['source'] = [
+        "# Kaggle 云端证书工人 · part_8 %s（Richstein 分段筛 Goldbach）\n" % grp,
+        "\n",
+        "> 目标：5 会话 × 4 核 = 20 核，分片算 part_8 %s 的 2000 个 chunk（base=%d）。\n" % (grp, base),
+        "> 与 GH Actions 20 路并行为 40 核舰队；chunk 全 Proved 后归约 link → 父节点。\n",
+        "> 由 CI workflow `kaggle-p8-fleet.yml` 负责 push 拉起本会话。\n",
+    ]
+    cells[1]['source'] = (CELL1 % (repr(files), repr(index))).splitlines(keepends=True)
+    cells[2]['source'] = [
+        "# ===== 2. 读取 P2M_API_KEY（Kaggle Secrets 优先，内嵌兜底）=====\n",
+        "import os\n",
+        "EMBEDDED_KEY = %r\n" % P2M_KEY,
+        "try:\n",
+        "    from kaggle_secrets import UserSecretsClient\n",
+        "    KEY = UserSecretsClient().get_secret('P2M_API_KEY')\n",
+        "except Exception:\n",
+        "    KEY = ''\n",
+        "if not KEY:\n",
+        "    KEY = EMBEDDED_KEY\n",
+        "if not KEY:\n",
+        "    raise RuntimeError('未找到 P2M_API_KEY')\n",
+        "os.environ['P2M_API_KEY'] = KEY\n",
+        "print('P2M_API_KEY loaded, len =', len(KEY))\n",
+    ]
+    c3 = ''.join(cells[3]['source'])
+    c3 = c3.replace("os.environ.get('KAGGLE_N', '4')", "'%d'" % 4)
+    c3 = c3.replace("os.environ.get('KAGGLE_SHARD', '0')", "'%d'" % shard)
+    c3 = c3.replace("os.environ.get('KAGGLE_NSHARD', '1')", "'%d'" % nshard)
+    cells[3]['source'] = c3.splitlines(keepends=True)
+    c4 = ''.join(cells[4]['source'])
+    c4 = c4.replace("PLAN = 'chunk_plan_grp05.json'", "PLAN = '%s'" % plan)
+    c4 = c4.replace("P2M_GUARD_LINKS='grp05_open_links.json'",
+                    "P2M_GUARD_LINKS='%s', P2M_DEF_FOK='15425888400', "
+                    "P2M_DEF_EMIT='emit_cover20_tight_ext6.py', "
+                    "P2M_DEF_IMPORT_FW='RSFrame_lib', P2M_RUN5='1'" % links)
+    c4 = c4.replace("P2M_BLOCK_INDEX='block_index_grp05.json'",
+                    "P2M_BLOCK_INDEX='%s'" % index)
+    cells[4]['source'] = c4.splitlines(keepends=True)
+
+    os.makedirs(out_dir, exist_ok=True)
+    json.dump(nb, open(os.path.join(out_dir, 'worker.ipynb'), 'w'),
+              ensure_ascii=False, indent=1)
+    meta = {
+        "id": "wubarry/%s-s%do%d" % (slug_prefix, shard, nshard),
+        "title": "%s s%do%d" % (title_prefix, shard, nshard),
+        "code_file": "worker.ipynb",
+        "language": "python",
+        "kernel_type": "notebook",
+        "is_private": True,
+        "enable_gpu": False,
+        "enable_tpu": False,
+        "enable_internet": True,
+        "dataset_sources": [],
+        "competition_sources": [],
+        "kernel_sources": [],
+    }
+    json.dump(meta, open(os.path.join(out_dir, 'kernel-metadata.json'), 'w'),
+              ensure_ascii=False, indent=1)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--grp', required=True)
+    ap.add_argument('--nshard', type=int, default=5)
+    ap.add_argument('--workers', type=int, default=4)
+    ap.add_argument('--out', default='')
+    args = ap.parse_args()
+    grp = args.grp
+    n = int(grp[3:])
+    base = 57000000 + (n - 1) * 40000
+    slug_prefix = 'p8-%s-cert-worker' % grp
+    title_prefix = 'p8 %s cert worker' % grp
+    for i in range(args.nshard):
+        d = args.out or os.path.join(OUT, 'p8_%s_shard%dof%d' % (grp, i, args.nshard))
+        build(grp, i, args.nshard, d, slug_prefix, title_prefix, base)
+        print('built', d)
+    print('P2M key injected len =', len(P2M_KEY), '(not printed)')
+    print('slug_prefix = wubarry/%s' % slug_prefix)
+
+
+if __name__ == '__main__':
+    main()

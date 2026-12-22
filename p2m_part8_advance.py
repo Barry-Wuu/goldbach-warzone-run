@@ -228,15 +228,26 @@ def main():
         wf_t = 'sweep-%s-p8.yml' % nxt
         if not a.force and wf_has_active_run(wf_t):
             log('%s 已有 active run，跳过重复 dispatch' % wf_t)
-            return 0
-        ok = gh_dispatch(wf_t, {})
-        log('%s 已 bootstrap -> dispatch sweep，ok=%s' % (nxt, ok))
+            ok = True
+        else:
+            ok = gh_dispatch(wf_t, {})
+            log('%s 已 bootstrap -> dispatch sweep，ok=%s' % (nxt, ok))
     else:
         if not a.force and wf_has_active_run('bootstrap-part8.yml'):
             log('bootstrap-part8.yml 已有 active run，跳过重复 dispatch')
-            return 0
-        ok = gh_dispatch('bootstrap-part8.yml', {'grp': nxt})
-        log('%s 未 bootstrap -> dispatch bootstrap-part8，ok=%s' % (nxt, ok))
+            ok = True
+        else:
+            ok = gh_dispatch('bootstrap-part8.yml', {'grp': nxt})
+            log('%s 未 bootstrap -> dispatch bootstrap-part8，ok=%s' % (nxt, ok))
+
+    # Kaggle 20 核线（5 会话 × 4 核）：与 GH 线合为 40 核；每个 grp 只拉起一次
+    marker = 'p8_kaggle_%s.json' % nxt
+    if not os.path.exists(os.path.join(WD, marker)):
+        if not a.force and wf_has_active_run('kaggle-p8-fleet.yml'):
+            log('kaggle-p8-fleet.yml 已有 active run，跳过重复 dispatch')
+        else:
+            ok_k = gh_dispatch('kaggle-p8-fleet.yml', {'grp': nxt, 'action': 'start'})
+            log('%s dispatch kaggle-p8-fleet，ok=%s' % (nxt, ok_k))
     return 0 if ok else 1
 
 
