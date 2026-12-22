@@ -146,8 +146,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sleep 5
-          curl -sS -o /dev/null -w "dispatch sweep-${GRP}-p8 HTTP %{http_code}\n" \
-            -X POST -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/sweep-${GRP}-p8.yml/dispatches" \
-            -d '{"ref":"main"}'
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -sS -o /tmp/disp_body -w '%{http_code}' \
+              -X POST -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/sweep-${GRP}-p8.yml/dispatches" \
+              -d '{"ref":"main"}')
+            echo "dispatch sweep-${GRP}-p8 try $i HTTP $code"
+            if [ "$code" = "204" ]; then break; fi
+            cat /tmp/disp_body 2>/dev/null || true
+            sleep 10
+          done

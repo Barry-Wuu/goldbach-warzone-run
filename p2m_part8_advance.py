@@ -46,15 +46,17 @@ def gh_dispatch(wf, inputs):
         data=body, method='POST',
         headers={'User-Agent': 'x', 'Authorization': 'Bearer ' + tok,
                  'Accept': 'application/vnd.github+json'})
-    for attempt in range(3):
+    for attempt in range(6):
         try:
             r = urllib.request.urlopen(req, timeout=60)
             log('dispatch %s -> HTTP %s' % (wf, r.status))
             return True
         except urllib.error.HTTPError as e:
-            log('dispatch FAIL %s: %s %s' % (wf, e.code, e.read().decode()[:200]))
-            if e.code == 502:
-                time.sleep(10)
+            body = e.read().decode()[:200]
+            log('dispatch FAIL %s: %s %s' % (wf, e.code, body))
+            # 404/422：刚 push 的新 workflow 文件索引可能延迟几秒；502：GitHub 瞬时错误
+            if e.code in (404, 422, 502):
+                time.sleep(8)
                 continue
             return False
         except Exception as e:
@@ -197,6 +199,7 @@ def main():
         log('[dry] dispatch=%s' % ('sweep' if bootstrapped else 'bootstrap'))
         return 0
 
+    time.sleep(5)
     if bootstrapped:
         ok = gh_dispatch('sweep-%s-p8.yml' % nxt, {})
         log('%s 已 bootstrap -> dispatch sweep，ok=%s' % (nxt, ok))
