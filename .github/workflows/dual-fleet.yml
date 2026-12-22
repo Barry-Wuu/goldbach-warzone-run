@@ -1,0 +1,81 @@
+name: dual-fleet-40core
+
+# 双线 40 核舰队（2026-12-22，仓库转 public 后）：
+#   - GH 线：GitHub Actions 自身算力跑 gh_fleet_driver.py，20 路并发，打 grp02 part_5
+#     （public 仓库 Actions 分钟数免费不限量，不再吃 private 的 $12/月额度）。
+#   - Kaggle 线：推 5 个 Kaggle worker（5 会话×4 核=20 核），打 grp25 part_5 剩余 chunk。
+#   两条线打不同 grp 的 chunk，互不重复。
+#
+# 安全：P2M key / Kaggle token 都走 secrets，仓库里不留 key material。
+on:
+  workflow_dispatch:
+    inputs:
+      line:
+        description: 'gh=仅 GH 线 / kaggle=仅 Kaggle 线 / both=双线'
+        required: true
+        default: 'both'
+        type: choice
+        options: [gh, kaggle, both]
+  schedule:
+    - cron: '23 */6 * * *'   # 每 6 小时，错开 kaggle-fleet-p5 的 13 分
+
+concurrency:
+  group: dual-fleet-40core
+  cancel-in-progress: false
+
+jobs:
+  # ---------- GH 线：GitHub Actions 自身算力，20 路并发 ----------
+  gh-certs:
+    if: ${{ github.event.inputs.line == 'gh' || github.event.inputs.line == 'both' || github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install deps
+        run: pip install numpy requests
+      - name: Run GH cert driver (20 concurrent, grp02)
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python3 -c "import hashlib,os;print('P2M key sha256[:12] =', hashlib.sha256(os.environ['P2M_API_KEY'].encode()).hexdigest()[:12])"
+          python3 gh_fleet_driver.py --plan chunk_plan_grp02_p5_verify.json --workers 20 --timeout 900
+
+  # ---------- Kaggle 线：5 worker × 4 核 = 20 核，打 grp25 ----------
+  kaggle-certs:
+    if: ${{ github.event.inputs.line == 'kaggle' || github.event.inputs.line == 'both' || github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install kaggle CLI
+        run: pip install kaggle six
+      - name: Configure Kaggle credentials
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+        run: |
+          mkdir -p ~/.kaggle
+          printf '%s' "$KAGGLE_TOKEN" > ~/.kaggle/access_token
+          chmod 600 ~/.kaggle/access_token
+      - name: Generate 5 shard workers (grp25 remaining open)
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python3 gen_kaggle_fleet.py --plan chunk_plan_grp25_p5_verify.json --grp grp25 --part part_5 \
+            --nshard 5 --workers 4 --out 'kaggle_fleet/dual_shard{i}of5' \
+            --slug 'grp25-dual-cert-worker-s%do5' --title 'grp25 dual cert worker s%do5'
+      - name: Stop old workers + push 5 (20 cores)
+        run: |
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels delete -y "wubarry/grp25-dual-cert-worker-s${i}o5" 2>&1 || true
+          done
+          sleep 10
+          for i in 0 1 2 3 4; do
+            python3 -m kaggle kernels push -p kaggle_fleet/dual_shard${i}of5 -t 41400 2>&1
+            sleep 8
+          done
