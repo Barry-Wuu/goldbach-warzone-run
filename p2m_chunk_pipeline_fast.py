@@ -292,11 +292,13 @@ def main():
                 break
             st['error'] = (v.get('error_message') or '')[:1500]
             if s2 in ('ERROR', 'FAILED'):
-                # 平台侧瞬时错误（排队超时等）：换个 submission id 重投
+                # 平台侧瞬时错误（排队超时、存储失败、guard 词法超时等）：换个 submission id 重投。
+                # 退避 45 s 再投：guard 的词法扫描超时是负载相关的，连着投容易再撞同一个坑
+                # （2026-12-23 实测：同一份内容 01:48 被 guard 拒，02:15 再投就过了）。
                 st['status'] = 'RETRY'
                 save_st(st)
-                log('transient %s -> resubmit: %s' % (s2, st['error'][:200]))
-                time.sleep(10)
+                log('transient %s -> resubmit in 45s: %s' % (s2, st['error'][:200]))
+                time.sleep(45)
                 continue
             save_st(st)
             raise RuntimeError('%s: %s' % (s2, st['error'][:300]))

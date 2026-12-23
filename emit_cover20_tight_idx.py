@@ -233,7 +233,10 @@ if DISPATCH == 'index':
     out.append('  intro n hn1 hn2 hn3')
     # let 的除数保持**数值**：simp 不会展开 let 里的 C，omega 也就看不到它；
     # 而下面两个目标里显式写 C 是可以的（simp only [BRIDGE] 会在 omega 前摊平）。
-    out.append('  let i : Nat := (n - %d) / @@M@@' % LO)
+    # 先除后减：`(n - 57140860000000) / 1000000` 要让 omega 扛 14 位字面量的 Nat 减法
+    # （会分裂大小情形），改成 `n / 1000000 - 57140860` 后字面量只剩 8 位、没有大数减法。
+    # 值不变：n >= LO = B0 * 10^6 时 (n - LO)/10^6 = n/10^6 - B0。
+    out.append('  let i : Nat := n / @@M@@ - %d' % (LO // 1000000))
     out.append('  have hi : i < %d := by omega' % NB)
     out.append('  have hb1 : %s ≤ n := by simp only [%s]; omega' % (S('%d + i' % B0), BRIDGE))
     out.append('  have hb2 : n < %s := by simp only [%s]; omega' % (S1('%d + i' % B0), BRIDGE))

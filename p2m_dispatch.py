@@ -23,10 +23,16 @@ PART = os.environ.get('P2M_PART', 'part_3')
 GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
 CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
 NCHUNK = int(os.environ.get('P2M_NCHUNK', '25'))   # 每 link 的 chunk 数
-MAX_TRY = 3
-# 认领表 TTL（秒）：默认 1800。轮次加快后同一 chunk 可能在更长窗口内仍被占用，
-# 可用 P2M_CLAIM_TTL 调长，避免仓库提交冲突导致认领丢失而重复派工。
-CLAIM_TTL = int(os.environ.get('P2M_CLAIM_TTL', '1800'))
+# 放弃阈值：只对**实质**失败生效（平台侧的瞬时错误不算，见 TRANSIENT_MARKS）。
+# 2026-12-23: 原值 3 太紧 —— 一个 chunk 被 guard 的词法超时连撞 3 次就会被 CI 永久放弃，
+# 只能等别的会话手工重投。放宽到 5。
+MAX_TRY = int(os.environ.get('P2M_MAX_TRY', '5'))
+# 认领表 TTL（秒）：默认 600。
+# 认领的目的是**别让两个 worker 同时证同一个 chunk**，而不是「占住不放」。
+# 原值 1800 会把「投过一次就失败」的 chunk 压住 30 分钟：失败发生在提交后 ~100 s，
+# 而认领要等 30 分钟才过期，失败块要等 3 轮 sweep（约 25 分钟）才重派（grp03 k0140 实测）。
+# GH 的 chunk job 最长 ~240 s，600 s 仍留足余量。
+CLAIM_TTL = int(os.environ.get('P2M_CLAIM_TTL', '600'))
 # 拆块任务：出洞的 20 块 chunk 被拆成两个 10 块子节点（split_chunks_grp04.json）。
 # 半块用宽池模板 ext4（素数池 77383#、fOK 上限 5988285455），
 # 因为 ext4 的 PR 字面量比 ext2 大 12.7 KB，20 块塞不进 1 MB 上限。
@@ -73,27 +79,54 @@ def chunk_statuses(links, ids):
     return st
 
 
+# 平台侧的**瞬时**失败：不是证明本身的问题，重投同一个内容通常就过了。
+# 2026-12-23 实测过两类：
+#   'Could not enqueue the submission: could not store the proof file: <none>. Retry unchanged.'
+#   'Submission rejected by the soundness guard: could not lex the submitted code:
+#    Token scanner timed out after 30.0s'  （900 KB 证明体，平台端词法扫描超时）
+# 这类失败**不能**计入放弃阈值，否则一个本来没问题的 chunk 会被 CI 永久放弃。
+TRANSIENT_MARKS = (
+    'could not enqueue', 'could not store the proof file',
+    'token scanner timed out', 'retry unchanged',
+    'rate limit', 'too many requests', 'service unavailable',
+    'temporarily unavailable', 'internal server error',
+)
+
+
+def is_transient(msg):
+    m = (msg or '').lower()
+    return any(x.lower() in m for x in TRANSIENT_MARKS)
+
+
 def submission_stats():
-    """平台最近提交：每个 theorem 的最新状态与失败次数。"""
-    latest, fails = {}, {}
+    """平台最近提交：每个 theorem 的最新状态、失败次数、失败分类。
+
+    返回 (latest, fails, failed_tids)：
+      latest      —— 每个 theorem 最新一次提交的状态（列表按新到旧，只取第一条）
+      fails       —— **实质**失败次数（瞬时平台错误不计入，避免误放弃）
+      failed_tids —— 最新一次提交是失败/拒绝的 theorem（优先重派）
+    """
+    latest, fails, failed_tids = {}, {}, set()
     try:
         r = g('/submissions?limit=300')
     except Exception:
-        return latest, fails
+        return latest, fails, failed_tids
     for s in r.get('submissions', []):
         tid = s.get('theorem_id')
         if not tid:
             continue
         stt = s.get('status')
-        if stt not in ('ACCEPTED', 'SKETCH_ACCEPTED') and stt not in ('CE', 'SORRY', 'REJECTED'):
-            fails[tid] = fails.get(tid, 0) + 0
-        if stt in ('CE', 'SORRY', 'REJECTED', 'ERROR', 'FAILED'):
-            fails[tid] = fails.get(tid, 0) + 1
-        latest.setdefault(tid, stt)
-        # 同 tid 多次提交时，后来的覆盖先前的
-        if stt != latest.get(tid):
+        # 列表按新到旧排：同一 tid 只认第一条（最新那条）。
+        # 旧写法后面又用 later 条目覆盖，结果「最新状态」其实变成了最旧那条。
+        first = tid not in latest
+        if first:
             latest[tid] = stt
-    return latest, fails
+        if stt in ('CE', 'SORRY', 'REJECTED', 'ERROR', 'FAILED'):
+            if first and not is_transient(s.get('error_message')):
+                fails[tid] = fails.get(tid, 0) + 1
+            if first:
+                failed_tids.add(tid)
+    return latest, fails, failed_tids
 
 
 def main():
@@ -135,7 +168,7 @@ def main():
         log('ids 回写 %d 条' % len(ids))
     except Exception as e:
         log('ids 回写失败: %r' % repr(e)[:100])
-    latest, fails = submission_stats()
+    latest, fails, failed_tids = submission_stats()
     mine = set(ids.values())
     inflight = set(t for t, s in latest.items() if s == 'PENDING' and t in mine)
     log('我的 chunk 在飞 %d 个（平台全局 PENDING %d）'
@@ -290,7 +323,9 @@ def main():
             log('%s 已失败 %d 次，放弃' % (k, fails[tid]))
             continue
         n = int(k.rstrip('b'))
-        _item = {'key': _key, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK}
+        _item = {'key': _key, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK,
+                 # prio=0：上一次提交失败过 —— 优先重派（它们最容易拖住战区收口）
+                 'prio': 0 if tid in failed_tids else 1}
         if _wm:
             _item.update({'nb': int(_wm.get('nb') or CHUNK),
                           'fok': str(_wm.get('fok') or ''),
@@ -352,8 +387,9 @@ def main():
             json.dump(cur, open(PLAN, 'w'), indent=1, sort_keys=True)
         except Exception as e:
             log('plan write failed: %r' % repr(e)[:80])
-    # 拆块任务优先派（它们卡着 link 的归约），再按 key 排序
-    todo.sort(key=lambda x: (0 if '_h' in x['key'] else 1, x['key']))
+    # 排序：失败过的 chunk 优先（战区尾巴上最容易拖住收口的就是它们），
+    # 其次拆块半节点（它们卡着 link 的归约），最后按 key。
+    todo.sort(key=lambda x: (x.get('prio', 1), 0 if '_h' in x['key'] else 1, x['key']))
     room = max(0, a.cap - len(inflight))
     todo = todo[:min(a.max, room)]
     log('todo=%d（在飞 %d，本轮额度 %d）' % (len(todo), len(inflight), room))
