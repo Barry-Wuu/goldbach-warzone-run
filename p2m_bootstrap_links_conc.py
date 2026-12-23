@@ -145,10 +145,14 @@ def main():
     log('registry=%s 已有 link=%d；并发建 %d link（workers=%d，%d 块/link）'
         % (os.path.basename(prep.LINKS), len(links), prep.NLINK, MAX_WORKERS, prep.LINK_BLOCKS))
 
-    saved = {k: v for k, v in links.items() if v}
-    todo = [s for s in range(1, prep.NLINK + 1)
-            if not (saved.get('s%02d' % s) or saved.get('s%02db' % s))]
-    log('待建：%d 个 %s' % (len(todo), todo))
+    # 2026-12-23 grp05 教训：登记里可能残留**别的切分**建的同名 link（如 2000 块的
+    # s06b，而现在是 500 块/link 的 80-link 结构）。旧逻辑「登记里有 s06b 就当 s06 建好了」，
+    # 会让 plain s06 永远不补，父归约的区间链就断在这里。
+    # 改成：每个 link 都重新按**区间**核对（one() 内部 find_tid + link_range_ok），
+    # 对不上就另建后缀名，登记整个重建。
+    saved = {}
+    todo = list(range(1, prep.NLINK + 1))
+    log('待建/待核对：%d 个 link（逐个按区间核对）' % len(todo))
 
     fails = []
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
