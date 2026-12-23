@@ -1,0 +1,28 @@
+{
+ "grp": "grp12",
+ "nshard": 15,
+ "workers": 4,
+ "accounts": [
+  "wubarry",
+  "barrywuqq0",
+  "barrywuqq1"
+ ],
+ "slugs": [
+  "wubarry/p8-grp12-cert-worker-s0o5",
+  "wubarry/p8-grp12-cert-worker-s1o5",
+  "wubarry/p8-grp12-cert-worker-s2o5",
+  "wubarry/p8-grp12-cert-worker-s3o5",
+  "wubarry/p8-grp12-cert-worker-s4o5",
+  "barrywuqq0/p8-grp12-cert-worker-s5o5",
+  "barrywuqq0/p8-grp12-cert-worker-s6o5",
+  "barrywuqq0/p8-grp12-cert-worker-s7o5",
+  "barrywuqq0/p8-grp12-cert-worker-s8o5",
+  "barrywuqq0/p8-grp12-cert-worker-s9o5",
+  "barrywuqq1/p8-grp12-cert-worker-s10o5",
+  "barrywuqq1/p8-grp12-cert-worker-s11o5",
+  "barrywuqq1/p8-grp12-cert-worker-s12o5",
+  "barrywuqq1/p8-grp12-cert-worker-s13o5",
+  "barrywuqq1/p8-grp12-cert-worker-s14o5"
+ ],
+ "pushed_at": "2026-12-23 14:15:52"
+}
