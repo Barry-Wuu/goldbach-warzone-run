@@ -1,0 +1,59 @@
+name: kaggle-p8-guard
+
+# part_8 的 Kaggle 20 核线看门狗：每 10 分钟查一次当前 grp 的 5 个 worker，
+# 全灭（ERROR/CANCELLED）就重新拉起。2026-12-23 grp04 因 worker 比 plan 入库更早
+# 启动而集体 404 崩掉、20 核空转 3 小时，这个 workflow 就是防复发的。
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 15s"
+            sleep 15
+          done
+          echo "checkout failed"
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install kaggle CLI
+        run: pip install kaggle six
+
+      - name: Configure Kaggle credentials
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+        run: |
+          mkdir -p ~/.kaggle
+          printf '%s' "$KAGGLE_TOKEN" > ~/.kaggle/access_token
+          chmod 600 ~/.kaggle/access_token
+
+      - name: Guard Kaggle fleet
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+        run: |
+          python3 p2m_kaggle_guard.py

@@ -34,7 +34,7 @@ FILES = [
 ]
 
 CELL1 = '''# ===== 1. 拉取必要脚本（只拉源码，不 clone 大仓库）=====
-import os, sys, urllib.request, time
+import os, sys, json, base64, urllib.request, urllib.error, time
 
 WD = '/kaggle/working/wz'
 os.makedirs(WD, exist_ok=True)
@@ -42,34 +42,54 @@ os.chdir(WD)
 sys.path.insert(0, WD)
 
 REPO = 'https://raw.githubusercontent.com/Barry-Wuu/goldbach-warzone-run/main'
+API = 'https://api.github.com/repos/Barry-Wuu/goldbach-warzone-run/contents/'
 FILES = %s
 
 # 可选：区块索引文件；缺失时守卫自动降级，不阻塞开跑。
 OPTIONAL = [%s]
 
-def fetch(name, required=True):
-    url = REPO + '/' + name
+def _get(url, timeout=60):
+    req = urllib.request.Request(url, headers={'User-Agent': 'wz-worker'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+def fetch_api(name):
+    """raw 404 / 缓存滞后时的兜底：GitHub contents API（公开仓库免鉴权）。"""
+    d = json.loads(_get(API + name).decode('utf-8'))
+    return base64.b64decode(d['content'])
+
+# 计划文件（chunk_plan_*）可能在 worker 启动之后才由 bootstrap 提交入库。
+# 2026-12-23 grp04 就是这样：5 个内核全在第 1 个 cell 404 崩掉，20 核空转 3 小时。
+# 所以一直重试到 deadline：plan 给 45 分钟，其余脚本 10 分钟。
+def fetch(name, required=True, deadline=600):
     last = None
-    for _ in range(4):
-        try:
-            with urllib.request.urlopen(url, timeout=60) as r:
-                data = r.read()
-            with open(name, 'wb') as f:
-                f.write(data)
-            return name, len(data)
-        except Exception as e:
-            last = e
-            time.sleep(3)
+    while time.time() < deadline:
+        for get in (lambda n: _get(REPO + '/' + n), lambda n: fetch_api(n)):
+            try:
+                data = get(name)
+                with open(name, 'wb') as f:
+                    f.write(data)
+                return name, len(data)
+            except Exception as e:
+                last = e
+        print('%%-34s not ready (%%s), retry in 20s' %% (name, str(last)[:60]))
+        time.sleep(20)
     if not required:
         print('%%-34s optional, skip (%%s)' %% (name, str(last)[:60]))
         return name, 0
-    raise RuntimeError('fetch %%s failed: %%r' %% (name, last))
+    raise RuntimeError('fetch %%s failed after deadline: %%r' %% (name, last))
 
 for n in FILES:
-    print('%%-34s %%d bytes' %% fetch(n))
+    dl = 45 * 60 if n.startswith('chunk_plan') else 10 * 60
+    print('%%-34s %%d bytes' %% fetch(n, deadline=dl))
 for n in OPTIONAL:
     fetch(n, required=False)
-print('all files ready in', WD)
+
+# 自检：plan 必须是 2000 个 chunk，否则直接失败（别让 worker 空跑）
+_pn = [f for f in FILES if f.startswith('chunk_plan')][0]
+_plan = json.load(open(_pn))
+assert len([k for k in _plan if not k.startswith('__')]) == 2000, 'chunk plan 不是 2000 条'
+print('all files ready in', WD, '| plan =', _pn)
 '''
 
 tpl = json.load(open(os.path.join(WD, 'kaggle_worker_grp05.ipynb')))

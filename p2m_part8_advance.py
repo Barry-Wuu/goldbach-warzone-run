@@ -264,9 +264,17 @@ def main():
             if not wf_has_active_run('kaggle-p8-fleet.yml'):
                 break
 
-    # Kaggle 20 核线（5 会话 × 4 核）：与 GH 线合为 40 核；每个 grp 只拉起一次
+    # Kaggle 20 核线（5 会话 × 4 核）：与 GH 线合为 40 核；每个 grp 只拉起一次。
+    # 关键：必须等下一 grp 的 chunk_plan_<grp>_p8.json 入库后才能推 worker——
+    # 否则 worker 在第 1 个 cell 拉 plan 拿到 404，5 个内核全部 ERROR，20 核空转
+    # （2026-12-23 grp04 实测空转 3 小时才被发现）。
+    # 未 bootstrap 就交给 kaggle-p8-guard（每 10 分钟自愈），bootstrap 完成后自动拉起。
     marker = 'p8_kaggle_%s.json' % nxt
-    if not os.path.exists(os.path.join(WD, marker)):
+    plan_p = os.path.join(WD, 'chunk_plan_%s_p8.json' % nxt)
+    if not (bootstrapped and os.path.exists(plan_p)):
+        log('%s 尚未 bootstrap（%s 未入库）→ 不推 Kaggle fleet，交给 kaggle-p8-guard 自愈'
+            % (nxt, os.path.basename(plan_p)))
+    elif not os.path.exists(os.path.join(WD, marker)):
         if not a.force and wf_has_active_run('kaggle-p8-fleet.yml'):
             log('kaggle-p8-fleet.yml 已有 active run，跳过重复 dispatch')
         else:

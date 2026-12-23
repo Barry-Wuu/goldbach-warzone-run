@@ -64,6 +64,24 @@ jobs:
           grep -q 'EMBEDDED_KEY' kaggle_fleet/p8_${{ inputs.grp }}_shard0of5/worker.ipynb \
             && echo 'notebook 已注入 key（生成物，不入库）'
 
+      - name: Wait for chunk plan on main (avoid 404-born workers)
+        if: ${{ inputs.action == 'start' }}
+        timeout-minutes: 30
+        run: |
+          # 2026-12-23 事故：worker 比 plan 入库更早启动 -> 第 1 个 cell 404 ->
+          # 5 个内核全 ERROR，20 核静默空转。推之前先确认 plan 已在 main 上。
+          GRP="${{ inputs.grp }}"
+          URL="https://raw.githubusercontent.com/Barry-Wuu/goldbach-warzone-run/main/chunk_plan_${GRP}_p8.json"
+          end=$((SECONDS+1500))
+          while [ $SECONDS -lt $end ]; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' "$URL" || echo 000)
+            echo "plan probe -> $code  $URL"
+            if [ "$code" = "200" ]; then echo "plan ok"; exit 0; fi
+            sleep 30
+          done
+          echo "chunk_plan_${GRP}_p8.json 仍未入库（等 25 分钟），放弃推 worker"
+          exit 1
+
       - name: Push 5 shard workers (20 cores)
         if: ${{ inputs.action == 'start' }}
         timeout-minutes: 45
@@ -77,6 +95,14 @@ jobs:
             for i in 0 1 2 3 4; do
               eval "cur=\$d$i"
               [ "$cur" = "1" ] && continue
+              # 已经在跑的分片不要重推（否则会打断健康会话）
+              st=$(python3 -m kaggle kernels status "wubarry/p8-${GRP}-cert-worker-s${i}o5" 2>&1 \
+                   | grep -o 'KernelWorkerStatus\.[A-Za-z]*' | head -1)
+              if [ "$st" = "KernelWorkerStatus.RUNNING" ]; then
+                echo "s${i} already RUNNING, skip"
+                eval "d$i=1"
+                continue
+              fi
               if python3 -m kaggle kernels push -p "kaggle_fleet/p8_${GRP}_shard${i}of5" -t 41400 2>&1; then
                 echo "pushed s${i}"
                 eval "d$i=1"
