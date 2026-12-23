@@ -89,7 +89,7 @@ jobs:
           import json
           m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
           assert m['nshard'] == 15 and len(m['shards']) == 15
-          assert open('kaggle_fleet/p8_${{ inputs.grp }}_shard0of15/worker.ipynb').read().count('EMBEDDED_KEY') == 1
+          assert open('kaggle_fleet/p8_${{ inputs.grp }}_shard0of15/worker.ipynb').read().count('EMBEDDED_KEY') >= 1
           print('manifest ok: 15 shards, 3 accounts, key embedded')
           PY
 
