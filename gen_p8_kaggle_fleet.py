@@ -97,7 +97,8 @@ def fetch_api(name):
 # 所以一直重试到 deadline：plan 给 45 分钟，其余脚本 10 分钟。
 def fetch(name, required=True, deadline=600):
     last = None
-    while time.time() < deadline:
+    end = time.time() + deadline  # deadline 是相对秒数，必须转成绝对时间戳
+    while time.time() < end:
         for get in (lambda n: _get(REPO + '/' + n), lambda n: fetch_api(n)):
             try:
                 data = get(name)
