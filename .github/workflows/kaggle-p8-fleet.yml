@@ -1,8 +1,11 @@
 name: kaggle-p8-fleet
 
-# part_8 的 Kaggle 60 核线（3 账号 × 5 会话 × 4 核），与 GH Actions 20 核并发线组成 80 核。
+# part_8 的 Kaggle 线：「有多少核就用上多少核」——按各账号真实并发上限分片。
+# 账号并发上限读 kaggle_fleet/account_caps.json（实测 wubarry=5 / barrywuqq0=1 / barrywuqq1=1
+# = 7 分片 28 核 Kaggle，+ GH 20 核 = 48 核）；账号成熟后跑 p2m_kaggle_probe.py --write 自动扩容。
 # 账号：wubarry(KAGGLE_TOKEN) / barrywuqq0(KAGGLE_TOKEN_0) / barrywuqq1(KAGGLE_TOKEN_1)。
-# 全局 15 分片 shard0..14（KAGGLE_NSHARD=15），每账号领 5 个连续分片，slug 后缀 o5。
+# 全局分片 shard0..NSHARD-1（KAGGLE_NSHARD=sum(caps)），每账号领 cap[owner] 个连续分片，
+# slug 后缀 o<cap[owner]>（wubarry 仍 o5，新账号 o1）。
 # 输入 grp（grp01..grp25）；由 p2m_part8_advance.py 在推进到下一个 grp 时自动 dispatch。
 on:
   workflow_dispatch:
@@ -12,11 +15,11 @@ on:
         required: true
         default: 'grp01'
       action:
-        description: 'start=删旧+推15个worker / stop=删15个worker / status=查状态 / diag=诊断'
+        description: 'start=删旧+推worker / stop=删worker / status=查状态 / diag=诊断 / probe=重测账号并发上限'
         required: true
         default: 'start'
         type: choice
-        options: [start, stop, status, diag]
+        options: [start, stop, status, diag, probe]
 
 concurrency:
   group: kaggle-p8-fleet
@@ -63,34 +66,63 @@ jobs:
           KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
         run: |
           python3 - <<'PY'
-          import os, subprocess, sys
+          import json, os, subprocess, sys
           grp = '${{ inputs.grp }}'
-          accounts = [('wubarry', 'KAGGLE_TOKEN', range(0, 5)),
-                      ('barrywuqq0', 'KAGGLE_TOKEN_0', range(5, 10)),
-                      ('barrywuqq1', 'KAGGLE_TOKEN_1', range(10, 15))]
-          for owner, token_env, shards in accounts:
+          caps = json.load(open('kaggle_fleet/account_caps.json'))['accounts']
+          tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
+          # 删当前 caps 下的分片 + 兼容清理旧 15 分片命名（s0..s14 的 o5），确保名额释放干净
+          order = ['wubarry', 'barrywuqq0', 'barrywuqq1']
+          by_owner = {a: set() for a in order}
+          s = 0
+          for a in order:
+              for _ in range(caps.get(a, 0)):
+                  by_owner[a].add((s, caps[a]))
+                  s += 1
+          # 旧命名：每账号 5 个连续分片、后缀 o5
+          s = 0
+          for a in order:
+              for _ in range(5):
+                  by_owner[a].add((s, 5))
+                  s += 1
+          for owner in order:
               env = os.environ.copy()
-              env['KAGGLE_API_TOKEN'] = os.environ[token_env]
-              for i in shards:
-                  slug = '%s/p8-%s-cert-worker-s%do5' % (owner, grp, i)
+              env['KAGGLE_API_TOKEN'] = os.environ[tok[owner]]
+              for i, cap in sorted(by_owner[owner]):
+                  slug = '%s/p8-%s-cert-worker-s%do%d' % (owner, grp, i, cap)
                   r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'delete', '-y', slug],
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=90)
                   print('delete', slug, '->', r.returncode, flush=True)
           print('stop done')
           PY
 
+      - name: Probe account concurrency caps (重测有多少核)
+        if: ${{ inputs.action == 'probe' }}
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
+        run: |
+          python3 p2m_kaggle_probe.py --write
+          cat kaggle_fleet/account_caps.json
+          git config user.name 'prove2me-bot'
+          git config user.email 'bot@prove2me.local'
+          git add kaggle_fleet/account_caps.json
+          git diff --staged --quiet || (git commit -m 'chore(kaggle-p8): refresh account caps from live probe' && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
+
       - name: Generate workers (key from CI secret, never in repo)
         if: ${{ inputs.action == 'start' }}
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          python3 gen_p8_kaggle_fleet.py --grp "${{ inputs.grp }}" --nshard 15 --workers 4
+          python3 gen_p8_kaggle_fleet.py --grp "${{ inputs.grp }}" --workers 4
           python3 - <<'PY'
           import json
           m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
-          assert m['nshard'] == 15 and len(m['shards']) == 15
-          assert open('kaggle_fleet/p8_${{ inputs.grp }}_shard0of15/worker.ipynb').read().count('EMBEDDED_KEY') >= 1
-          print('manifest ok: 15 shards, 3 accounts, key embedded')
+          n = m['nshard']
+          assert n == len(m['shards']) and n >= 1
+          d0 = m['shards'][0]['dir']
+          assert open(d0 + '/worker.ipynb').read().count('EMBEDDED_KEY') >= 1
+          print('manifest ok: %d shards, caps=%s, key embedded' % (n, m['caps']))
           PY
 
       - name: Wait for chunk plan on main (avoid 404-born workers)
@@ -109,7 +141,7 @@ jobs:
           echo "chunk_plan_${GRP}_p8.json 仍未入库（等 25 分钟），放弃推 worker"
           exit 1
 
-      - name: Push 15 shard workers (60 cores, 3 accounts)
+      - name: Push dynamic shard workers (按账号并发能力用满核)
         if: ${{ inputs.action == 'start' }}
         env:
           KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
@@ -117,24 +149,24 @@ jobs:
           KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
         timeout-minutes: 30
         run: |
-          # 3 账号各自 5 会话（单账号 batch CPU 上限 5，不超限）；Kaggle SaveKernel 限流
-          # 按账号独立。已成功/已在跑的跳过；账号级「too new」或「权限不足」快速跳过该账号，
-          # 不阻塞其余账号、不空转到超时；未落地分片留给下一轮 sweep guard 补推。
+          # 每个账号只领 cap[owner] 个分片（= 同时可跑的 batch CPU 会话数），不再超配反复 429。
+          # 已成功/已在跑的跳过；账号级「too new」快速跳过该账号，不阻塞其余账号。
           python3 - <<'PY'
           import json, os, re, subprocess, sys, time
           m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          N = m['nshard']
           tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
           ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
           ACCOUNT_BLOCK = ('account is too new', 'too new to run', 'account is not verified',
                            'email verification', 'permission denied', 'not authorized')
-          end = time.time() + 1500
+          end = time.time() + 1200
           done = set()
           bad_accounts = set()
           by_owner = {}
           for x in m['shards']:
               by_owner.setdefault(x['owner'], []).append(x)
-          for rnd in range(6):
-              if len(done) == 15 or time.time() > end:
+          for rnd in range(4):
+              if len(done) == N or time.time() > end:
                   break
               for owner, shards in by_owner.items():
                   if owner in bad_accounts:
@@ -178,10 +210,11 @@ jobs:
                           print('s%-2d (%s) push failed (429/limit), retry next round: %s'
                                 % (i, owner, out.strip()[-140:]), flush=True)
                           time.sleep(8)
-              if len(done) < 15:
-                  time.sleep(25)
-          print('pushed: %d/15  blocked_accounts=%s' % (len(done), sorted(bad_accounts)), flush=True)
-          assert len(done) >= 5, 'no usable account (pushed only %d/15)' % len(done)
+              if len(done) < N:
+                  time.sleep(20)
+          print('pushed: %d/%d  blocked_accounts=%s  kaggle_cores=%d'
+                % (len(done), N, sorted(bad_accounts), len(done) * 4), flush=True)
+          assert len(done) >= 1, 'no usable account (pushed 0/%d)' % N
           PY
       - name: Commit launched marker (only once per grp)
         if: ${{ inputs.action == 'start' }}
@@ -192,15 +225,15 @@ jobs:
           import json, sys, time
           f, grp = sys.argv[1], sys.argv[2]
           m = json.load(open('kaggle_fleet/p8_%s_manifest.json' % grp))
-          json.dump({'grp': grp, 'nshard': 15, 'workers': 4, 'accounts': m['accounts'],
-                     'slugs': [x['slug'] for x in m['shards']],
+          json.dump({'grp': grp, 'nshard': m['nshard'], 'workers': 4, 'accounts': m['accounts'],
+                     'caps': m['caps'], 'slugs': [x['slug'] for x in m['shards']],
                      'pushed_at': time.strftime('%Y-%m-%d %H:%M:%S')},
                     open(f, 'w'), ensure_ascii=False, indent=1)
           PY
             git config user.name 'prove2me-bot'
             git config user.email 'bot@prove2me.local'
             git add "$f"
-            git diff --staged --quiet || (git commit -m "chore(kaggle-p8): launch 80-core (3-account) fleet for ${{ inputs.grp }}" && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
+            git diff --staged --quiet || (git commit -m "chore(kaggle-p8): launch dynamic-shard fleet for ${{ inputs.grp }}" && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
           fi
 
       - name: Diagnose worker failures (kernel logs + raw API)

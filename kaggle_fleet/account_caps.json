@@ -1,0 +1,10 @@
+{
+  "cores_per_session": 4,
+  "updated_at": "2026-12-23T14:57:00Z",
+  "basis": "CI fleet push logs (51359917899 etc): wubarry 5 concurrent sessions OK; barrywuqq0 & barrywuqq1 hit 'Maximum batch CPU session count of 1 reached' -> 1 concurrent session each. Refresh with p2m_kaggle_probe.py as accounts mature.",
+  "accounts": {
+    "wubarry": 5,
+    "barrywuqq0": 1,
+    "barrywuqq1": 1
+  }
+}

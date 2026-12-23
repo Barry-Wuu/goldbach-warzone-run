@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""p2m_kaggle_guard.py — part_8 的 Kaggle 60 核线看门狗（3 账号 × 5 会话 × 4 核）。
+"""p2m_kaggle_guard.py — part_8 的 Kaggle 线看门狗（按账号并发能力动态分片）。
 
 背景（2026-12-23 实测事故）：
   advance 在下一 grp 还没 bootstrap 完时就 dispatch kaggle-p8-fleet(start)，
@@ -24,13 +24,24 @@ import json, os, re, subprocess, sys, time, urllib.request, urllib.error
 REPO = 'Barry-Wuu/goldbach-warzone-run'
 GH = 'https://api.github.com'
 WF = 'kaggle-p8-fleet.yml'
-ACCOUNTS = [('wubarry', 'KAGGLE_TOKEN', range(0, 5)),
-            ('barrywuqq0', 'KAGGLE_TOKEN_0', range(5, 10)),
-            ('barrywuqq1', 'KAGGLE_TOKEN_1', range(10, 15))]
-SLUG = '%s/p8-%s-cert-worker-s%do5'
+ACCOUNTS = ['wubarry', 'barrywuqq0', 'barrywuqq1']
+TOK = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
+CAPS_FILE = 'kaggle_fleet/account_caps.json'
+SLUG = '%s/p8-%s-cert-worker-s%do%d'
 ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
 DEAD = ('ERROR', 'CANCELLED', 'CANCELED')
 WD = os.environ.get('P2M_WD') or os.getcwd()
+
+
+def fleet_shards():
+    """按 account_caps.json 展开 [(owner, global_shard, cap), ...]。"""
+    caps = json.load(open(os.path.join(WD, CAPS_FILE), encoding='utf-8'))['accounts']
+    out, s = [], 0
+    for a in ACCOUNTS:
+        for _ in range(int(caps.get(a, 0))):
+            out.append((a, s, int(caps[a])))
+            s += 1
+    return out
 
 
 def log(*a):
@@ -131,12 +142,12 @@ def main():
     if not plan_ready(grp):
         log('%s 的 chunk_plan 还没入库（bootstrap 未完成），不拉起（等下一轮）' % grp)
         return 0
+    shards = fleet_shards()
     sts = []
-    for owner, token_env, shards in ACCOUNTS:
-        tok = os.environ.get(token_env, '').strip()
-        for i in shards:
-            sts.append(kernel_status(SLUG % (owner, grp, i), tok))
-    log('%s fleet(15): %s' % (grp, sts))
+    for owner, i, cap in shards:
+        tok = os.environ.get(TOK[owner], '').strip()
+        sts.append(kernel_status(SLUG % (owner, grp, i, cap), tok))
+    log('%s fleet(%d): %s' % (grp, len(shards), sts))
     if any(s in ALIVE for s in sts):
         log('fleet 活着，不动')
         return 0
@@ -145,7 +156,7 @@ def main():
         return 0
     if fleet_run_active():
         return 0
-    log('%s fleet 全灭 → 重新拉起 60 核（3 账号）' % grp)
+    log('%s fleet 全灭 → 重新拉起 %d 分片（%d 核）' % (grp, len(shards), len(shards) * 4))
     dispatch_start(grp)
     return 0
 
