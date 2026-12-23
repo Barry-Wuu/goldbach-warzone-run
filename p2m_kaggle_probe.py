@@ -45,17 +45,20 @@ def _cli(owner, token, *args, timeout=120):
                           env=env, timeout=timeout)
 
 
-def probe_account(owner, token, tag):
-    """返回 (cap, note)。cap=0 表示账号被封禁/太新。"""
-    cap = 0
+def probe_account(owner, token, tag, baseline=0):
+    """返回 (cap, note)。只增不减：只有明确命中 LIMIT_RE 才可能给出上限，
+    其它错误（slug/限流/网络）一律保守保留 baseline，绝不误降真实并发能力。
+    """
+    cap = baseline
     note = ''
     launched = []
     with tempfile.TemporaryDirectory(prefix='p8probe_') as td:
         for i in range(1, MAX_CAP + 1):
+            # slug 必须纯小写字母/数字/连字符；tag 用时间戳，避免与历史探测 kernel 冲突
             slug = '%s/p8-cap-probe-%s-%d' % (owner, tag, i)
             os.makedirs(td, exist_ok=True)
             json.dump(NB, open(os.path.join(td, 'probe.ipynb'), 'w'))
-            json.dump({"id": slug, "title": "cap probe %s %s" % (owner, i),
+            json.dump({"id": slug, "title": "Cap Probe %s %s" % (owner, i),
                        "code_file": "probe.ipynb", "language": "python",
                        "kernel_type": "notebook", "is_private": True,
                        "enable_gpu": False, "enable_tpu": False, "enable_internet": False},
@@ -63,37 +66,39 @@ def probe_account(owner, token, tag):
             r = _cli(owner, token, 'kernels', 'push', '-p', td, '-t', '300')
             out = r.stdout.decode('utf-8', 'replace')
             if r.returncode == 0:
-                cap = i
+                cap = max(cap, i)
                 launched.append(slug)
                 log('%s probe #%d ok' % (owner, i))
+                time.sleep(2)
                 continue
             m = LIMIT_RE.search(out)
             if m:
-                # 报错里直接给出上限 N；与已成功数取一致值
-                cap = int(m.group(1))
-                note = 'limit says %d' % cap
-                log('%s probe #%d hit limit: %s' % (owner, i, note))
+                n = int(m.group(1))
+                # 上限只增不减：N 高于基线才采纳，否则维持基线（可能受真实会话占名额干扰）
+                cap = max(cap, n)
+                note = 'limit says %d (kept cap=%d)' % (n, cap)
+                log('%s probe #%d %s' % (owner, i, note))
                 break
             if BLOCK_RE.search(out):
-                cap = 0
-                note = 'account blocked: ' + out.strip()[-120:]
-                log('%s probe blocked: %s' % (owner, note))
+                note = 'account blocked (kept baseline=%d): %s' % (cap, out.strip()[-120:])
+                log('%s %s' % (owner, note))
                 break
-            # 瞬时 429 / 网络抖动：重试一次该序号
+            # 非上限错误（slug/限流/网络）：保守不动 cap，重试一次确认
             time.sleep(8)
             r = _cli(owner, token, 'kernels', 'push', '-p', td, '-t', '300')
             out = r.stdout.decode('utf-8', 'replace')
             if r.returncode == 0:
-                cap = i
+                cap = max(cap, i)
                 launched.append(slug)
                 log('%s probe #%d ok (retry)' % (owner, i))
+                time.sleep(2)
                 continue
             m = LIMIT_RE.search(out)
             if m:
-                cap = int(m.group(1))
-                note = 'limit says %d' % cap
+                cap = max(cap, int(m.group(1)))
+                note = 'limit says %s (kept cap=%d)' % (m.group(1), cap)
                 break
-            note = 'probe #%d failed: %s' % (i, out.strip()[-140:])
+            note = 'probe #%d non-limit err (kept baseline=%d): %s' % (i, cap, out.strip()[-140:])
             log('%s %s' % (owner, note))
             break
         # 清理探测 kernel，释放会话名额
@@ -123,7 +128,7 @@ def main():
         if not tok:
             log('%s 无 %s，跳过' % (owner, token_env))
             continue
-        cap, note = probe_account(owner, tok, tag)
+        cap, note = probe_account(owner, tok, tag, baseline=int(accounts.get(owner, 0)))
         accounts[owner] = cap
         log('==> %s cap=%d (%s)' % (owner, cap, note or 'probed'))
     nshard = sum(accounts.values())
