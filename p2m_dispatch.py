@@ -27,6 +27,8 @@ CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
 import p2m_p8_struct as _pstruct
 _STRUCT = _pstruct.resolve(GRP, GRPBASE, part=PART, chunk=CHUNK)
 NCHUNK = int(_STRUCT['nchunk'])
+NLINK = int(_STRUCT['nlink'])
+LINK_BLOCKS = int(_STRUCT['link_blocks'])
 # 放弃阈值：只对**实质**失败生效（平台侧的瞬时错误不算，见 TRANSIENT_MARKS）。
 # 2026-12-23: 原值 3 太紧 —— 一个 chunk 被 guard 的词法超时连撞 3 次就会被 CI 永久放弃，
 # 只能等别的会话手工重投。放宽到 5。
@@ -294,10 +296,26 @@ def main():
         log('block guard: %d 个区间索引载入' % len(guard_idx))
     except Exception as e:
         log('block guard unavailable: %r' % (e,))
+    # 外部已 Proved link 段（别人已证的区间）：这些 chunk 由我们 link 的 sketch 直接引用
+    # 外部 link 定理覆盖，不再派工重复证明。与 p2m_sweep 的 sketch 合并共用同一缓存。
+    try:
+        import p2m_ext_links as EXT
+        ext_segs = sorted(EXT.external_proved_segments(
+            g, GRP, PART, GRPBASE, NLINK, LINK_BLOCKS, CHUNK,
+            parent_tid=os.environ.get('P2M_PARENT_TID', '').strip()), key=lambda x: x[0])
+    except Exception as e:
+        log('ext segments unavailable: %r' % (repr(e)[:100],))
+        ext_segs = []
+    n_ext_cov = 0
     for k, tid in ids.items():
         st = st_map.get(k)
         if st != 'Open':
             continue
+        if ext_segs:
+            n0c = int(k.rstrip('b'))
+            if EXT.covered_by_external(GRPBASE + (n0c - 1) * CHUNK, CHUNK, ext_segs):
+                n_ext_cov += 1
+                continue
         # 已被拆成半节点的 chunk：原来的 20 块节点永远过不了覆盖洞，
         # 它的证明由两个 10 块半节点承担，别再派它（每轮白跑一个 job）。
         try:
@@ -338,6 +356,9 @@ def main():
             log('%s 走宽池：%s fok=%s import=%s'
                 % (_key, _item['emit'], _item['fok'], _item['import_fw'] or '-'))
         todo.append(_item)
+
+    if n_ext_cov:
+        log('吸收外部已 Proved link：%d 个 chunk 区间已被外部已证段覆盖，本轮不派工' % n_ext_cov)
 
     # ---- 拆块任务（10 块半节点）：出洞的 chunk 走这条路
     # 原来的 20 块节点在宽池下装不下（1 MB 上限），拆成两个 10 块节点后
