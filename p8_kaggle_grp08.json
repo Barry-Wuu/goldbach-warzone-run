@@ -1,0 +1,13 @@
+{
+ "grp": "grp08",
+ "nshard": 5,
+ "workers": 4,
+ "slugs": [
+  "wubarry/p8-grp08-cert-worker-s0o5",
+  "wubarry/p8-grp08-cert-worker-s1o5",
+  "wubarry/p8-grp08-cert-worker-s2o5",
+  "wubarry/p8-grp08-cert-worker-s3o5",
+  "wubarry/p8-grp08-cert-worker-s4o5"
+ ],
+ "pushed_at": "2026-12-23 11:28:01"
+}
