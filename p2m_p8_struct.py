@@ -12,8 +12,11 @@
 兼容模式的优先级：
   1. 结构文件 p8_struct_<grp>.json（bootstrap 探测后写进仓库，最权威）；
   2. 环境变量 P2M_NLINK / P2M_NCHUNK / P2M_LINK_BLOCKS；
-  3. 平台探测：找该 grp 已存在的 link，读它**自己声明的区间**反推切分；
-  4. 默认 20 link × 100 chunk × 2000 块（part_8 原设计，全新战区用这个）。
+  3. 默认 20 link × 100 chunk × 2000 块（part_8 原设计）。
+
+  2026-12-23 用户决定：**默认设 20 link**（不再因平台上有别人的 80-link 切分就把
+  整个 grp 改成 80-link 结构）；别人已设的 link 由 p2m_bootstrap_links_conc.py
+  按「区间一致即吸收复用（已 Proved 优先）」收进我们的 20 槽位中。
 
 另外：已被别人证完的区块由 p2m_block_search 的区块级守卫跳过（不重复证明），
 所以兼容模式下我们只补真正缺的那部分。
@@ -87,7 +90,7 @@ def detect(grp, base, part='part_8', chunk=20, total_blocks=40000,
     return None
 
 
-def resolve(grp, base, part='part_8', chunk=None, env=None, detect_on_miss=True):
+def resolve(grp, base, part='part_8', chunk=None, env=None, detect_on_miss=False):
     """返回该 grp 的切分结构 dict。"""
     env = os.environ if env is None else env
     chunk = int(chunk or env.get('P2M_CHUNK') or DEFAULT['chunk'])

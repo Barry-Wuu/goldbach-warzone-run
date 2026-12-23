@@ -7,6 +7,14 @@
 本脚本复用 prep 的 link_prob/名字/statement/source（保证与平台挂树格式完全一致），
 改用 ThreadPoolExecutor 并发提交，每建好一个就落盘 registry（防取消丢失）。
 
+2026-12-23 起（用户要求）：默认仍建 20 link 结构，同时**兼容并吸收别人已设的 link**：
+  - 先扫平台（父节点分解树 + 搜索补充）找出本 grp 区间内所有已存在的 link 节点，
+    包括别人用后缀变体（s05b 等）建的、或已被他人证 Proved 的；
+  - 只要其声明区间 [hlo, hhi) 与我们的 s<NN> 槽位区间一致就**直接吸收复用**（优先已 Proved 的），
+    不重复建、不抢名字；吸收来的节点 label 仍记为干净的 s01..s20（保证 sweep 的 b0 计算正确），
+    真实 theorem_name 记入 <grp>_link_names<tag>.json 供父归约 / link_nodes 使用。
+  - 平台没有该区间节点的槽位才新建（plain → b → c ...）。
+
 幂等与续跑：
   - registry 里已有 tid 的 link 直接跳过；
   - 先 find_tid 按名字查平台（前序被取消的 run 可能已提交但没落盘）；
@@ -99,28 +107,115 @@ def link_range_ok(tid, lo, hi):
     2200 条、link 区间断裂、父归约永远合不拢（link 数=0、todo=0，40 核空转）。
     现在必须校验区间，区间不符就当「名字被占」，换后缀名重建。
     """
+    b = _bounds(tid)
+    if not b:
+        return False
+    return b[0] == int(lo) and b[1] == int(hi)
+
+
+def _bounds(tid):
+    """读节点声明区间与状态 -> (lo, hi, status)。"""
     try:
         d = prep.g('/theorems/%s' % tid)
     except Exception:
-        return False
+        return None
     fs = d.get('formal_statement') or ''
     m = re.search(r'hlo\s*:\s*(\d+)\s*<=\s*b.*?hhi\s*:\s*b\s*<\s*(\d+)', fs, re.S)
     if not m:
-        return False
-    return int(m.group(1)) == int(lo) and int(m.group(2)) == int(hi)
+        return None
+    return int(m.group(1)), int(m.group(2)), d.get('status')
+
+
+BY_INTERVAL = {}   # {(lo, hi): [(full_name, tid, status), ...]} 平台已存在的候选 link
+LINK_NAMES = {}    # {label: full_name} 吸收/新建后每个干净 label 对应的真实节点全名
+
+
+def interval_candidates():
+    """扫描平台上本 grp 前缀下、区间落在父区间内的所有已存在 link 节点。
+
+    来源：父节点分解树 children（不依赖搜索索引）+ 搜索接口分页补充。
+    覆盖别人建的后缀变体（s05b/s05c 等）以及同名节点。
+    """
+    lo_all, hi_all = prep.BASE, prep.BASE + prep.NLINK * prep.LINK_BLOCKS
+    nodes = {}
+    try:
+        d = prep.g('/theorems/%s/decompositions' % prep.PARENT_TID)
+        for dec in (d.get('decompositions') or []):
+            if dec.get('deprecated_at'):
+                continue
+            for c in (dec.get('children') or []):
+                nm, tid = c.get('theorem_name'), c.get('theorem_id')
+                if nm and tid and nm.startswith(prep.PREFIX):
+                    tail = nm[len(prep.PREFIX):]
+                    if re.match(r'^s\d+[a-z]*$', tail):
+                        nodes[nm] = tid
+    except Exception as e:
+        log('父节点分解树扫描异常 %r' % (repr(e)[:120],))
+    q = '%s_s' % prep.GRP
+    for off in (0, 100, 200):
+        try:
+            r = prep.g('/theorems?limit=100&view=compact&q=%s&offset=%d' % (q, off))
+        except Exception:
+            break
+        items = r.get('theorems') or []
+        for t in items:
+            nm, tid = t.get('theorem_name'), t.get('theorem_id')
+            if nm and tid and nm.startswith(prep.PREFIX):
+                tail = nm[len(prep.PREFIX):]
+                if re.match(r'^s\d+[a-z]*$', tail):
+                    nodes[nm] = tid
+        if len(items) < 100:
+            break
+
+    by = {}
+    pairs = sorted(nodes.items())
+
+    def qone(kv):
+        nm, tid = kv
+        return (nm, tid) + (_bounds(tid) or (None, None, None))
+
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        for nm, tid, lo, hi, st in ex.map(qone, pairs):
+            if lo is None or hi is None:
+                continue
+            if lo < lo_all or hi > hi_all or hi <= lo:
+                continue
+            by.setdefault((lo, hi), []).append((nm, tid, st))
+    log('平台已有候选 link 节点 %d 个、不同区间 %d 种（区间落在 [%d,%d) 内）'
+        % (sum(len(v) for v in by.values()), len(by), lo_all, hi_all))
+    return by
+
+
+def pick_by_interval(cands, s):
+    """从同区间候选里挑一个吸收：已 Proved 优先 > plain 本名 > 其它后缀变体。"""
+    if not cands:
+        return None
+    plain = prep.link_name(s)
+    return sorted(cands, key=lambda c: (0 if c[2] == 'Proved' else 1,
+                                        0 if c[0] == plain else 1,
+                                        len(c[0]), c[0]))[0]
 
 
 def one(s):
     label = 's%02d' % s
     lo = prep.link_b0(s)
     hi = lo + prep.LINK_BLOCKS
-    # 名字后缀阶梯：plain -> b -> c -> d ...（平台名被占时逐个试）
+    # 1) 吸收平台上已有的同区间 link（任何人建的、任何后缀）
+    hit = pick_by_interval(BY_INTERVAL.get((lo, hi), []), s)
+    if hit:
+        nm, tid, st = hit
+        with LOCK:
+            LINK_NAMES[label] = nm
+        return label, tid, 'absorbed(%s)%s' % (nm[len(prep.PREFIX):], ':' + st if st else '')
+    # 2) 平台无同区间节点 → 新建，名字后缀阶梯 plain -> b -> c ...
     for suf in ('', 'b', 'c', 'd', 'e'):
         nm = prep.link_name(s, suf)
         t = prep.find_tid(nm)
         if t:
             if link_range_ok(t, lo, hi):
-                return (label + suf), t, ('found' if not suf else 'found-' + suf)
+                with LOCK:
+                    LINK_NAMES[label] = nm
+                return label, t, ('found' if not suf else 'found-' + suf)
             log('%s: 同名节点区间不符（期望 [%d,%d)），换后缀' % (nm, lo, hi))
             continue
         r = submit_one(prep.link_prob(s, suf), 'link ' + nm)
@@ -128,14 +223,17 @@ def one(s):
             t = resolve_already(nm)
             if t:
                 if link_range_ok(t, lo, hi):
-                    return (label + suf), t, ('found-after-already' if not suf else 'found-after-already-' + suf)
+                    with LOCK:
+                        LINK_NAMES[label] = nm
+                    return label, t, ('found-after-already' if not suf else 'found-after-already-' + suf)
                 log('%s: already 的节点区间也不符，换后缀' % nm)
                 continue
-            # 预留名坑：plain 名被占但节点查不到 -> 试下一个后缀
             log('%s: 名字被占且查不到节点，试下一个后缀' % nm)
             continue
         if r:
-            return (label + suf), r, ('created' if not suf else 'created-' + suf)
+            with LOCK:
+                LINK_NAMES[label] = nm
+            return label, r, ('created' if not suf else 'created-' + suf)
         log('%s: 提交失败' % nm)
     return label, None, 'failed'
 
@@ -150,9 +248,12 @@ def main():
     # 会让 plain s06 永远不补，父归约的区间链就断在这里。
     # 改成：每个 link 都重新按**区间**核对（one() 内部 find_tid + link_range_ok），
     # 对不上就另建后缀名，登记整个重建。
+    global BY_INTERVAL, LINK_NAMES
+    BY_INTERVAL = interval_candidates()
+    LINK_NAMES = {}
     saved = {}
     todo = list(range(1, prep.NLINK + 1))
-    log('待建/待核对：%d 个 link（逐个按区间核对）' % len(todo))
+    log('待建/待吸收：%d 个 link（先吸收同区间已有节点，缺口才新建）' % len(todo))
 
     fails = []
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
@@ -178,6 +279,9 @@ def main():
             openl[lab] = tid
     save_json(prep.OPEN_LINKS, openl)
     save_json(prep.PARENTS, {prep.GRP: prep.PARENT_TID})
+    # label -> 真实 theorem_name（吸收来的可能是 s05b，link_nodes / 父归约 import 必须用它）
+    nm_path = os.path.join(WD, '%s_link_names%s.json' % (prep.GRP, prep._suf))
+    save_json(nm_path, LINK_NAMES)
     log('DONE links=%d/%d open=%d failed=%s' % (len(saved), prep.NLINK, len(openl), fails))
     if fails or len(saved) < prep.NLINK:
         sys.exit(1)

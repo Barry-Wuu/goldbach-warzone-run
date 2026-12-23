@@ -54,7 +54,7 @@ jobs:
       - name: Install deps
         run: pip install numpy requests
 
-      - name: Resolve grp params -> env (兼容模式：沿用平台已有切分)
+      - name: Resolve grp params -> env (默认 20 link，吸收外部同区间 link)
         env:
           GRP_IN: ${{ inputs.grp }}
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
@@ -67,22 +67,23 @@ jobs:
           if grp not in parents:
               raise SystemExit('unknown grp: ' + grp)
           base = parents[grp]['base']
-          # 平台可能已经有别的流水线用别的切分建过这个 grp（例：80 link × 500 块）。
-          # 探测它、沿用它，并写成结构文件给后续 sweep 用 —— 不抢名字、不重复证明。
+          # 默认 20 link × 100 chunk × 2000 块（用户 2026-12-23：默认设 20 link，
+          # 同时兼容吸收别人已设的 link —— 吸收在 p2m_bootstrap_links_conc.py 里按区间做）。
+          # 仅当该 grp 已有 struct 文件（此前已按某结构 bootstrap 并在跑，如 grp06 的 80-link）
+          # 时沿用之，保证同一 grp 的 prep/sweep/link 结构一致。
           import p2m_p8_struct as S
-          det = S.detect(grp, base, part='part_8', chunk=20)
-          if det:
-              S.save_struct(grp, det['nlink'], det['nchunk'], det['link_blocks'], det['chunk'],
-                            source='platform:' + str(det.get('evidence')))
-              print('P2M_NLINK=%d' % det['nlink'])
-              print('P2M_NCHUNK=%d' % det['nchunk'])
-              print('P2M_LINK_BLOCKS=%d' % det['link_blocks'])
-              print('P2M_STRUCT_SOURCE=platform')
+          old = S.load_struct(grp)
+          if old and old.get('nlink'):
+              nl, nc, lb = int(old['nlink']), int(old['nchunk']), int(old['link_blocks'])
+              src = 'existing-file:' + str(old.get('source'))
           else:
-              print('P2M_NLINK=20')
-              print('P2M_NCHUNK=100')
-              print('P2M_LINK_BLOCKS=2000')
-              print('P2M_STRUCT_SOURCE=default')
+              nl, nc, lb = 20, 100, 2000
+              S.save_struct(grp, nl, nc, lb, 20, source='default20+absorb')
+              src = 'default20+absorb'
+          print('P2M_NLINK=%d' % nl)
+          print('P2M_NCHUNK=%d' % nc)
+          print('P2M_LINK_BLOCKS=%d' % lb)
+          print('P2M_STRUCT_SOURCE=' + src)
           print('GRP=' + grp)
           print('P2M_GRP=' + grp)
           print('P2M_PART=part_8')
@@ -130,7 +131,9 @@ jobs:
                       return 'Open'
           except Exception:
               st = lambda tid: 'Open'
-          out = {lab: {'name': prefix + lab, 'tid': tid, 'status': st(tid)}
+          nmap_p = '%s_link_names_p8.json' % grp
+          name_map = json.load(open(nmap_p, encoding='utf-8')) if os.path.exists(nmap_p) else {}
+          out = {lab: {'name': name_map.get(lab, prefix + lab), 'tid': tid, 'status': st(tid)}
                  for lab, tid in all_links.items() if tid}
           fn = '%s_link_nodes_p8.json' % grp
           json.dump(out, open(fn, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
@@ -148,7 +151,7 @@ jobs:
                   chunk_plan_${GRP}_p8.json ${GRP}_link_nodes_p8.json 2>/dev/null || true
           # 实际文件名以 $GRP 开头（grpNN_*），上面第一行是防呆，补全：
           git add ${GRP}_all_links_p8.json ${GRP}_open_links_p8.json 2>/dev/null || true
-          git add p8_struct_${GRP}.json 2>/dev/null || true
+          git add p8_struct_${GRP}.json ${GRP}_link_names_p8.json 2>/dev/null || true
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
           git commit -m "chore(${GRP}-p8): bootstrap (20 link / 2000 chunk)" || true
           for i in 1 2 3 4 5; do

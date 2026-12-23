@@ -323,7 +323,17 @@ def main():
     # ---- 回收 tid + 落盘
     # --stage links 时 chunk 阶段没跑，made 未定义；收尾无条件引用会 UnboundLocalError。
     made = locals().get('made', [])
-    link_names = [n for n in links.keys()]
+    # 吸收的 label 可能对应 s05b 等后缀节点：用 bootstrap 写的 name map 找回真实全名
+    nm_path = os.path.join(WD, '%s_link_names%s.json' % (GRP, _suf))
+    name_map = json.load(open(nm_path, encoding='utf-8')) if os.path.exists(nm_path) else {}
+
+    def _lab_full(lab):
+        if lab in name_map and name_map[lab]:
+            return name_map[lab]
+        m = re.match(r'^s(\d+)([a-z]*)$', lab)
+        return link_name(int(m.group(1)), m.group(2)) if m else link_name(lab)
+
+    link_names = [_lab_full(lab) for lab in links.keys()]
     chunk_ids = {}
     # 先按名字找回 chunk 的后缀（plain 还是 b）
     for k in range(1, TOTAL_CHUNK + 1):
@@ -338,10 +348,10 @@ def main():
     log('回收 %d 个 tid' % len(tids))
 
     for lab in list(links):
-        m = re.match(r'^s(\d+)([a-z]?)$', lab)
+        m = re.match(r'^s(\d+)([a-z]*)$', lab)
         if not m:
             continue
-        nm = link_name(int(m.group(1)), m.group(2))
+        nm = _lab_full(lab)
         if nm in tids:
             links[lab] = tids[nm]
     json.dump(links, open(LINKS, 'w', encoding='utf-8'), indent=1, sort_keys=True)

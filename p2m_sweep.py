@@ -32,6 +32,7 @@ import p2m_p8_struct as _pstruct
 _STRUCT = _pstruct.resolve(GRP, GRPBASE, part=PART, chunk=CHUNK)
 NCHUNK = int(_STRUCT['nchunk'])
 LINK_BLOCKS = int(_STRUCT['link_blocks'])
+NLINK = int(_STRUCT['nlink'])
 # 本轮算好的 chunk 状态表：写盘给 dispatch 复用（同一轮不必查两遍平台）
 STATUS_CACHE = {}
 
@@ -326,6 +327,164 @@ def check_chain(items, b0):
     return None
 
 
+# ---------------- 吸收别人已设的 link（外部已 Proved link 段） ----------------
+EXT_SEG_CACHE = os.path.join(WD, 'state', 'ext_proved_%s_%s.json' % (GRP, PART))
+EXT_SEG_TTL = int(os.environ.get('P2M_EXT_SEG_TTL', '1200'))
+
+
+def external_proved_segments():
+    """平台上本 grp 区间内**已 Proved** 的外部 link 段：[(lo, hi, full_name, tid)]。
+
+    来源：父节点分解树 children + 搜索补充。只收区间宽为 CHUNK 整数倍、
+    名字形如 <prefix>s<NN>..（link 级节点）的节点；缓存 EXT_SEG_TTL 秒。
+    别人已证好的 link（例如 80×500 结构的 78 个已 Proved link）会被吸收进我们
+    2000 块 link 的 sketch（直接 import + exact 该定理），不再重复证其中的 chunk。
+    """
+    os.makedirs(os.path.dirname(EXT_SEG_CACHE), exist_ok=True)
+    try:
+        if time.time() - os.path.getmtime(EXT_SEG_CACHE) < EXT_SEG_TTL:
+            return json.load(open(EXT_SEG_CACHE, encoding='utf-8'))
+    except Exception:
+        pass
+
+    prefix = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
+    lo_all, hi_all = GRPBASE, GRPBASE + NLINK * LINK_BLOCKS
+    nodes = {}
+    ptid = os.environ.get('P2M_PARENT_TID', '').strip()
+    if ptid:
+        try:
+            d = g('/theorems/%s/decompositions' % ptid)
+            for dec in (d.get('decompositions') or []):
+                if dec.get('deprecated_at'):
+                    continue
+                for c in (dec.get('children') or []):
+                    nm, tid = c.get('theorem_name'), c.get('theorem_id')
+                    if nm and tid and nm.startswith(prefix) and re.match(r'^s\d+[a-z]*$', nm[len(prefix):]):
+                        nodes[nm] = tid
+        except Exception as e:
+            log('ext links tree scan skipped: %r' % (repr(e)[:100],))
+    q = '%s_s' % GRP
+    for off in (0, 100, 200):
+        try:
+            r = g('/theorems?limit=100&view=compact&q=%s&offset=%d' % (q, off))
+        except Exception:
+            break
+        items = r.get('theorems') or []
+        for t in items:
+            nm, tid = t.get('theorem_name'), t.get('theorem_id')
+            if nm and tid and nm.startswith(prefix) and re.match(r'^s\d+[a-z]*$', nm[len(prefix):]):
+                nodes[nm] = tid
+        if len(items) < 100:
+            break
+
+    def qone(kv):
+        nm, tid = kv
+        try:
+            d = g('/theorems/' + tid)
+            fs = d.get('formal_statement') or ''
+            m = re.search(r'hlo\s*:\s*(\d+)\s*<=\s*b.*?hhi\s*:\s*b\s*<\s*(\d+)', fs, re.S)
+            if not m or d.get('status') != 'Proved':
+                return None
+            lo, hi = int(m.group(1)), int(m.group(2))
+            if lo < lo_all or hi > hi_all or hi - lo < CHUNK or (hi - lo) % CHUNK != 0:
+                return None
+            return [lo, hi, nm, tid]
+        except Exception:
+            return None
+
+    out = []
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for r in ex.map(qone, sorted(nodes.items())):
+            if r:
+                out.append(r)
+    try:
+        json.dump(out, open(EXT_SEG_CACHE, 'w', encoding='utf-8'))
+    except Exception:
+        pass
+    log('外部已 Proved link 段（可吸收）: %d 个，覆盖区间组 %d' % (len(out), len(out)))
+    return out
+
+
+def merge_external_segments(items, b0, span, ext, exclude_tid=None):
+    """把外部已 Proved link 段与我们的 chunk 段合并成连续覆盖 [b0, b0+span) 的段列表。
+
+    返回 (segs, absorbed_k_set) 或 None（合并后不能严格连续覆盖时回退原 chunk 逻辑）。
+      - segs: 外部段 {'b0','nb','name'(全名),'use_name','k','status':'Proved'} + 我们的 chunk 段；
+      - absorbed_k_set: 区间完全被外部段覆盖的我方 chunk 'k'（不再需要证明）。
+    """
+    lo_lim, hi_lim = b0, b0 + span
+    cand = sorted([x for x in ext if x[0] >= lo_lim and x[1] <= hi_lim
+                   and (x[0] - b0) % CHUNK == 0 and (x[1] - x[0]) % CHUNK == 0],
+                  key=lambda x: (x[0], -(x[1] - x[0])))
+    chosen = []
+    last_hi = -1
+    for x in cand:
+        if x[3] == exclude_tid:
+            continue
+        if x[0] < last_hi:
+            continue
+        chosen.append(x)
+        last_hi = x[1]
+    if not chosen:
+        return (list(items), set())
+    by_b0 = {}
+    for it in items:
+        by_b0.setdefault(int(it.get('b0') or 0), it)
+
+    def fill(cur, end):
+        segs = []
+        while cur < end:
+            it = by_b0.get(cur)
+            if not it:
+                return None
+            segs.append(it)
+            cur += int(it.get('nb') or CHUNK)
+        return segs if cur == end else None
+
+    segs = []
+    cur = b0
+    for lo, hi, nm, tid in chosen:
+        if cur < lo:
+            s = fill(cur, lo)
+            if s is None:
+                return None
+            segs.extend(s)
+        segs.append({'b0': lo, 'nb': hi - lo, 'name': nm, 'use_name': nm,
+                     'k': 'ext_%d' % lo, 'status': 'Proved', 'ext': True})
+        cur = hi
+    if cur < hi_lim:
+        s = fill(cur, hi_lim)
+        if s is None:
+            return None
+        segs.extend(s)
+    # 自检连续性
+    pos = b0
+    for it in segs:
+        if int(it['b0']) != pos:
+            return None
+        pos += int(it.get('nb') or CHUNK)
+    if pos != hi_lim:
+        return None
+    absorbed = set()
+    for it in items:
+        b0c = int(it.get('b0') or 0)
+        nbc = int(it.get('nb') or CHUNK)
+        if any(lo <= b0c and b0c + nbc <= hi for lo, hi, _, _ in chosen):
+            absorbed.add(it.get('k'))
+    return segs, absorbed
+
+
+def covered_by_external(b0c, nbc, ext):
+    """某 chunk 区间 [b0c, b0c+nbc) 是否被外部已 Proved 段完整覆盖（无需再证）。"""
+    for lo, hi, _, _ in ext:
+        if lo <= b0c and b0c + nbc <= hi:
+            return True
+        if lo > b0c:
+            break
+    return False
+
+
 def sketch_missing(links, ids):
     """给「25 个 chunk 全部 Proved、且 sketch 未被接受/在飞」的 link 交 sketch。
 
@@ -336,6 +495,11 @@ def sketch_missing(links, ids):
       * sketch 在飞 PENDING  -> 跳过（不重复投）
     """
     done = {}
+    try:
+        ext_segs = external_proved_segments()
+    except Exception as e:
+        log('external_proved_segments failed: %r' % (repr(e)[:100],))
+        ext_segs = []
     for label, tid in sorted(links.items()):
         # 标签可能是 's05'，也可能是 b 变体 's05b'
         s = int(re.sub(r'[^0-9]', '', label))
@@ -357,10 +521,22 @@ def sketch_missing(links, ids):
             done[label] = 'pending'
             continue
         items = expand_split(expected_chunks(label, tid, ids))
-        if len(items) < NCHUNK or sum(int(it.get('nb') or CHUNK) for it in items) != NCHUNK * CHUNK:
+        b0 = GRPBASE + (s - 1) * LINK_BLOCKS
+        span = NCHUNK * CHUNK
+        # 吸收外部已 Proved link 段（别人已证好的区间直接 exact 外部定理，不再等/证其中 chunk）。
+        # 若合并失败（区间不能连续覆盖）或 chunk 本身不齐且无吸收，走原护栏跳过。
+        try:
+            merged = merge_external_segments(items, b0, span, ext_segs, exclude_tid=tid)
+        except Exception as e:
+            log('absorb ext failed %s: %r' % (label, repr(e)[:100]))
+            merged = None
+        if merged and (merged[1] or len(items) >= NCHUNK):
+            items = merged[0]
+            log('sketch %s 吸收外部已 Proved link 段：%d 段中 %d 段为外部节点，替代 %d 个 chunk'
+                % (label, len(items), sum(1 for x in items if x.get('ext')), len(merged[1])))
+        elif len(items) < NCHUNK or sum(int(it.get('nb') or CHUNK) for it in items) != span:
             done[label] = 'pieces=%d' % len(items)
             continue
-        b0 = GRPBASE + (s - 1) * LINK_BLOCKS
         # 提交前自检：块区间链必须连续覆盖本 link，否则线上 omega 必 CE —— 不投。
         bad = check_chain(items, b0)
         if bad:
@@ -576,14 +752,26 @@ def main():
             return pk, k, tid, g('/theorems/' + tid).get('status')
         except Exception:
             return pk, k, tid, None
+    try:
+        ext_segs = sorted(external_proved_segments(), key=lambda x: x[0])
+    except Exception:
+        ext_segs = []
+    n_abs_skip = 0
     with ThreadPoolExecutor(max_workers=6) as ex:
         for pk, k, tid, st in ex.map(q, cand):
+            n = int(k.rstrip('b'))
+            b0c = GRPBASE + (n - 1) * CHUNK
+            if st == 'Open' and ext_segs and covered_by_external(b0c, CHUNK, ext_segs):
+                n_abs_skip += 1
+                continue
             if st == 'Open':
                 n = int(k.rstrip('b'))
                 todo.append({'key': pk, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
             elif st is None:
                 n = int(k.rstrip('b'))
                 todo.append({'key': pk, 'tid': tid, 'b0': GRPBASE + (n - 1) * CHUNK})
+    if n_abs_skip:
+        log('吸收外部已 Proved link：跳过 %d 个已被其区间完整覆盖的 chunk 派工' % n_abs_skip)
     todo.sort(key=lambda x: x['key'])
     todo = todo[:a.max]
     log('todo: %d' % len(todo))
