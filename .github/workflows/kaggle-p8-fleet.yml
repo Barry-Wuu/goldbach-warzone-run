@@ -98,11 +98,13 @@ jobs:
               # 已经在跑的分片不要重推（否则会打断健康会话）
               st=$(python3 -m kaggle kernels status "wubarry/p8-${GRP}-cert-worker-s${i}o5" 2>&1 \
                    | grep -o 'KernelWorkerStatus\.[A-Za-z]*' | head -1)
-              if [ "$st" = "KernelWorkerStatus.RUNNING" ]; then
-                echo "s${i} already RUNNING, skip"
-                eval "d$i=1"
-                continue
-              fi
+              case "$st" in
+                KernelWorkerStatus.RUNNING|KernelWorkerStatus.INQUEUE|KernelWorkerStatus.QUEUED|KernelWorkerStatus.WAITING|KernelWorkerStatus.PENDING)
+                  echo "s${i} already $st, skip（不打断已有会话）"
+                  eval "d$i=1"
+                  continue
+                  ;;
+              esac
               if python3 -m kaggle kernels push -p "kaggle_fleet/p8_${GRP}_shard${i}of5" -t 41400 2>&1; then
                 echo "pushed s${i}"
                 eval "d$i=1"

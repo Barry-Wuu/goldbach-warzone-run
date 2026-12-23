@@ -157,3 +157,22 @@ jobs:
             cat /tmp/disp_body 2>/dev/null || true
             sleep 10
           done
+
+      - name: Start Kaggle 20-core fleet for this grp
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # plan 已入库（上面刚提交）才推 worker——否则 worker 第 1 个 cell 拉 plan
+          # 拿 404，5 个内核全 ERROR，20 核空转（2026-12-23 grp04 事故）。
+          # kaggle-p8-guard.yml 仍作为崩溃自愈兜底。
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -sS -o /tmp/disp_body -w '%{http_code}' \
+              -X POST -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/kaggle-p8-fleet.yml/dispatches" \
+              -d "{\"ref\":\"main\",\"inputs\":{\"grp\":\"${GRP}\",\"action\":\"start\"}}")
+            echo "dispatch kaggle-p8-fleet(${GRP}) try $i HTTP $code"
+            if [ "$code" = "204" ]; then break; fi
+            cat /tmp/disp_body 2>/dev/null || true
+            sleep 10
+          done
