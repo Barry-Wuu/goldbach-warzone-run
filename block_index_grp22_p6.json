@@ -13889,13 +13889,13 @@
   {
    "hi": 55873999,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_6_grp22_k1700",
-   "status": "Open",
+   "status": "Proved",
    "tid": "c2d67135-cba4-5938-a5d7-1ab1375c30db"
   },
   {
    "hi": 55873999,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_6_grp22_k1700b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "77d09baf-ed9d-5d07-b120-46b1bf77dd16"
   }
  ],
