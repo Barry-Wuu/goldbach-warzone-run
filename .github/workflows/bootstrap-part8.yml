@@ -178,12 +178,12 @@ jobs:
             sleep 10
           done
 
-      - name: Start Kaggle 20-core fleet for this grp
+      - name: Start Kaggle 60-core (3-account) fleet for this grp
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # plan 已入库（上面刚提交）才推 worker——否则 worker 第 1 个 cell 拉 plan
-          # 拿 404，5 个内核全 ERROR，20 核空转（2026-12-23 grp04 事故）。
+          # 拿 404，15 个内核全 ERROR，60 核空转（2026-12-23 grp04 事故）。
           # kaggle-p8-guard.yml 仍作为崩溃自愈兜底。
           for i in 1 2 3 4 5 6; do
             code=$(curl -sS -o /tmp/disp_body -w '%{http_code}' \

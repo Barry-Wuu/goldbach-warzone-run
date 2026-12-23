@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""p2m_kaggle_guard.py — part_8 的 Kaggle 20 核线看门狗（定时每 10 分钟跑一次）。
+"""p2m_kaggle_guard.py — part_8 的 Kaggle 60 核线看门狗（3 账号 × 5 会话 × 4 核）。
 
 背景（2026-12-23 实测事故）：
   advance 在下一 grp 还没 bootstrap 完时就 dispatch kaggle-p8-fleet(start)，
@@ -17,14 +17,17 @@
 
 环境变量：
   GITHUB_TOKEN  dispatch 用（CI 里是 secrets.GITHUB_TOKEN）
-  KAGGLE_TOKEN  kaggle CLI 用（CI 里写入 ~/.kaggle/access_token）
+  KAGGLE_TOKEN / KAGGLE_TOKEN_0 / KAGGLE_TOKEN_1  三账号 kaggle CLI 用（KAGGLE_API_TOKEN 环境变量）
 """
 import json, os, re, subprocess, sys, time, urllib.request, urllib.error
 
 REPO = 'Barry-Wuu/goldbach-warzone-run'
 GH = 'https://api.github.com'
 WF = 'kaggle-p8-fleet.yml'
-SLUG = 'wubarry/p8-%s-cert-worker-s%do5'
+ACCOUNTS = [('wubarry', 'KAGGLE_TOKEN', range(0, 5)),
+            ('barrywuqq0', 'KAGGLE_TOKEN_0', range(5, 10)),
+            ('barrywuqq1', 'KAGGLE_TOKEN_1', range(10, 15))]
+SLUG = '%s/p8-%s-cert-worker-s%do5'
 ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
 DEAD = ('ERROR', 'CANCELLED', 'CANCELED')
 WD = os.environ.get('P2M_WD') or os.getcwd()
@@ -80,10 +83,13 @@ def plan_ready(grp):
         return False
 
 
-def kernel_status(slug):
+def kernel_status(slug, token=''):
     try:
+        env = os.environ.copy()
+        if token:
+            env['KAGGLE_API_TOKEN'] = token
         r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', slug],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=90)
         m = re.search(r'KernelWorkerStatus\.(\w+)', r.stdout.decode('utf-8', 'replace'))
         return m.group(1) if m else 'UNKNOWN'
     except Exception as e:
@@ -126,9 +132,11 @@ def main():
         log('%s 的 chunk_plan 还没入库（bootstrap 未完成），不拉起（等下一轮）' % grp)
         return 0
     sts = []
-    for i in range(5):
-        sts.append(kernel_status(SLUG % (grp, i)))
-    log('%s fleet: %s' % (grp, sts))
+    for owner, token_env, shards in ACCOUNTS:
+        tok = os.environ.get(token_env, '').strip()
+        for i in shards:
+            sts.append(kernel_status(SLUG % (owner, grp, i), tok))
+    log('%s fleet(15): %s' % (grp, sts))
     if any(s in ALIVE for s in sts):
         log('fleet 活着，不动')
         return 0
@@ -137,7 +145,7 @@ def main():
         return 0
     if fleet_run_active():
         return 0
-    log('%s fleet 全灭（%s）→ 重新拉起 20 核' % (grp, sts))
+    log('%s fleet 全灭 → 重新拉起 60 核（3 账号）' % grp)
     dispatch_start(grp)
     return 0
 

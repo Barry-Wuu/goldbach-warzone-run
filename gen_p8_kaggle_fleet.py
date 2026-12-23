@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""生成 part_8 某 grp 的 5 个 Kaggle 分片 worker notebook + kernel-metadata。
+"""生成 part_8 某 grp 的 15 个 Kaggle 分片 worker notebook + kernel-metadata（80 核舰队）。
+
+2026-12-23 扩容：3 个独立 Kaggle 账号 × 5 会话 × 4 核 = 60 核，+ GH 20 核 = 80 核。
+  - 账号表 ACCOUNTS：global shard 0..4 -> wubarry，5..9 -> barrywuqq0，10..14 -> barrywuqq1；
+  - 每账号 5 个 batch CPU 会话（Kaggle 单账号上限 5），不超限；
+  - KAGGLE_NSHARD=15，KAGGLE_SHARD=全局 0..14，无重叠覆盖全部 chunk；
+  - slug = <owner>/p8-<grp>-cert-worker-s<global_shard>o5（wubarry 的 s0..s4 命名不变，兼容旧会话）。
+
+原 20 核版说明：
 
 基于 kaggle_worker_grp05.ipynb 模板改造（与 gen_grp22_kaggle_fleet.py 同套路）：
   - PLAN -> chunk_plan_<grp>_p8.json
@@ -16,6 +24,11 @@ import argparse, json, os
 
 WD = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(WD, 'kaggle_fleet')
+# 全局 shard -> Kaggle 账号 owner（每账号 5 个会话，共 15 会话 = 60 核）
+ACCOUNTS = ('wubarry', 'barrywuqq0', 'barrywuqq1')
+PER_ACCOUNT = 5
+def owner_of(shard):
+    return ACCOUNTS[shard // PER_ACCOUNT]
 P2M_KEY = (os.environ.get('P2M_API_KEY') or '').strip()
 if not P2M_KEY:
     raise SystemExit('P2M_API_KEY 未设置：不要把 key 硬编码进仓库')
@@ -95,7 +108,7 @@ print('all files ready in', WD, '| plan =', _pn)
 tpl = json.load(open(os.path.join(WD, 'kaggle_worker_grp05.ipynb')))
 
 
-def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base):
+def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base, owner='wubarry'):
     nb = json.loads(json.dumps(tpl))
     cells = nb['cells']
     plan = 'chunk_plan_%s_p8.json' % grp
@@ -107,8 +120,8 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base):
     cells[0]['source'] = [
         "# Kaggle 云端证书工人 · part_8 %s（Richstein 分段筛 Goldbach）\n" % grp,
         "\n",
-        "> 目标：5 会话 × 4 核 = 20 核，分片算 part_8 %s 的 2000 个 chunk（base=%d）。\n" % (grp, base),
-        "> 与 GH Actions 20 路并行为 40 核舰队；chunk 全 Proved 后归约 link → 父节点。\n",
+        "> 目标：3 账号 × 5 会话 × 4 核 = 60 核，分片算 part_8 %s 的 2000 个 chunk（base=%d）。\n" % (grp, base),
+        "> 与 GH Actions 20 路并行为 80 核舰队；chunk 全 Proved 后归约 link → 父节点。\n",
         "> 由 CI workflow `kaggle-p8-fleet.yml` 负责 push 拉起本会话。\n",
     ]
     cells[1]['source'] = (CELL1 % (repr(files), repr(index))).splitlines(keepends=True)
@@ -180,8 +193,8 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base):
     json.dump(nb, open(os.path.join(out_dir, 'worker.ipynb'), 'w'),
               ensure_ascii=False, indent=1)
     meta = {
-        "id": "wubarry/%s-s%do%d" % (slug_prefix, shard, nshard),
-        "title": "%s s%do%d" % (title_prefix, shard, nshard),
+        "id": "%s/%s-s%do%d" % (owner, slug_prefix, shard, PER_ACCOUNT),
+        "title": "%s s%do%d" % (title_prefix, shard, PER_ACCOUNT),
         "code_file": "worker.ipynb",
         "language": "python",
         "kernel_type": "notebook",
@@ -198,23 +211,36 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base):
 
 
 def main():
+    global ACCOUNTS
     ap = argparse.ArgumentParser()
     ap.add_argument('--grp', required=True)
-    ap.add_argument('--nshard', type=int, default=5)
+    ap.add_argument('--nshard', type=int, default=15)
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--out', default='')
+    ap.add_argument('--accounts', default=','.join(ACCOUNTS))
     args = ap.parse_args()
+    ACCOUNTS = tuple(a.strip() for a in args.accounts.split(',') if a.strip())
     grp = args.grp
     n = int(grp[3:])
     base = 57000000 + (n - 1) * 40000
     slug_prefix = 'p8-%s-cert-worker' % grp
     title_prefix = 'p8 %s cert worker' % grp
+    manifest = []
     for i in range(args.nshard):
+        own = owner_of(i)
         d = args.out or os.path.join(OUT, 'p8_%s_shard%dof%d' % (grp, i, args.nshard))
-        build(grp, i, args.nshard, d, slug_prefix, title_prefix, base)
-        print('built', d)
+        build(grp, i, args.nshard, d, slug_prefix, title_prefix, base, owner=own)
+        slug = '%s/%s-s%do%d' % (own, slug_prefix, i, PER_ACCOUNT)
+        manifest.append({'shard': i, 'owner': own, 'slug': slug, 'dir': os.path.relpath(d, WD)})
+        print('built', d, '->', slug)
+    mf = os.path.join(OUT, 'p8_%s_manifest.json' % grp)
+    os.makedirs(OUT, exist_ok=True)
+    json.dump({'grp': grp, 'nshard': args.nshard, 'workers': args.workers,
+               'accounts': list(ACCOUNTS), 'shards': manifest},
+              open(mf, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    print('manifest', mf)
     print('P2M key injected len =', len(P2M_KEY), '(not printed)')
-    print('slug_prefix = wubarry/%s' % slug_prefix)
+    print('accounts =', list(ACCOUNTS))
 
 
 if __name__ == '__main__':

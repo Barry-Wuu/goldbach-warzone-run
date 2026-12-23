@@ -1,8 +1,9 @@
 name: kaggle-p8-fleet
 
-# part_8 的 Kaggle 20 核线（5 会话 × 4 核），与 GH Actions 并发线组成 40 核。
-# 输入 grp（grp01..grp25）；由 p2m_part8_advance.py 在推进到下一个 grp 时自动
-# dispatch（也可手动），负责：删旧 worker → 生成 5 个分片 notebook → push 拉起。
+# part_8 的 Kaggle 60 核线（3 账号 × 5 会话 × 4 核），与 GH Actions 20 核并发线组成 80 核。
+# 账号：wubarry(KAGGLE_TOKEN) / barrywuqq0(KAGGLE_TOKEN_0) / barrywuqq1(KAGGLE_TOKEN_1)。
+# 全局 15 分片 shard0..14（KAGGLE_NSHARD=15），每账号领 5 个连续分片，slug 后缀 o5。
+# 输入 grp（grp01..grp25）；由 p2m_part8_advance.py 在推进到下一个 grp 时自动 dispatch。
 on:
   workflow_dispatch:
     inputs:
@@ -11,7 +12,7 @@ on:
         required: true
         default: 'grp01'
       action:
-        description: 'start=删旧+推5个worker / stop=删5个worker / status=查状态'
+        description: 'start=删旧+推15个worker / stop=删15个worker / status=查状态 / diag=诊断'
         required: true
         default: 'start'
         type: choice
@@ -24,7 +25,7 @@ concurrency:
 jobs:
   kaggle:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:
@@ -37,39 +38,65 @@ jobs:
       - name: Install kaggle CLI
         run: pip install kaggle six
 
-      - name: Configure Kaggle credentials
+      - name: Configure 3 Kaggle accounts
         env:
           KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
         run: |
-          mkdir -p ~/.kaggle
-          printf '%s' "$KAGGLE_TOKEN" > ~/.kaggle/access_token
-          chmod 600 ~/.kaggle/access_token
-          python3 -m kaggle kernels list --user wubarry >/dev/null
+          # 每个账号独立凭据文件；按 shard 归属用 KAGGLE_API_TOKEN=<token 字符串> 切换。
+          # 用 env 传 token 本身（Kaggle CLI 的 get_access_token_from_env 直接支持），
+          # 避免反复覆盖 ~/.kaggle/access_token 造成并发/串号。
+          python3 - <<'PY'
+          import os
+          for k in ('KAGGLE_TOKEN', 'KAGGLE_TOKEN_0', 'KAGGLE_TOKEN_1'):
+              v = os.environ.get(k, '')
+              print('%s configured: %s (len=%d)' % (k, bool(v), len(v)))
+          assert all(os.environ.get(k) for k in ('KAGGLE_TOKEN', 'KAGGLE_TOKEN_0', 'KAGGLE_TOKEN_1'))
+          PY
 
       - name: Stop old workers for ${{ inputs.grp }}
         if: ${{ inputs.action == 'stop' }}
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
         run: |
-          for i in 0 1 2 3 4; do
-            python3 -m kaggle kernels delete -y "wubarry/p8-${{ inputs.grp }}-cert-worker-s${i}o5" 2>&1 || true
-            sleep 3
-          done
-          sleep 5
+          python3 - <<'PY'
+          import os, subprocess, sys
+          grp = '${{ inputs.grp }}'
+          accounts = [('wubarry', 'KAGGLE_TOKEN', range(0, 5)),
+                      ('barrywuqq0', 'KAGGLE_TOKEN_0', range(5, 10)),
+                      ('barrywuqq1', 'KAGGLE_TOKEN_1', range(10, 15))]
+          for owner, token_env, shards in accounts:
+              env = os.environ.copy()
+              env['KAGGLE_API_TOKEN'] = os.environ[token_env]
+              for i in shards:
+                  slug = '%s/p8-%s-cert-worker-s%do5' % (owner, grp, i)
+                  r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'delete', '-y', slug],
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=90)
+                  print('delete', slug, '->', r.returncode, flush=True)
+          print('stop done')
+          PY
 
       - name: Generate workers (key from CI secret, never in repo)
         if: ${{ inputs.action == 'start' }}
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          python3 gen_p8_kaggle_fleet.py --grp "${{ inputs.grp }}" --nshard 5 --workers 4
-          grep -q 'EMBEDDED_KEY' kaggle_fleet/p8_${{ inputs.grp }}_shard0of5/worker.ipynb \
-            && echo 'notebook 已注入 key（生成物，不入库）'
+          python3 gen_p8_kaggle_fleet.py --grp "${{ inputs.grp }}" --nshard 15 --workers 4
+          python3 - <<'PY'
+          import json
+          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          assert m['nshard'] == 15 and len(m['shards']) == 15
+          assert open('kaggle_fleet/p8_${{ inputs.grp }}_shard0of15/worker.ipynb').read().count('EMBEDDED_KEY') == 1
+          print('manifest ok: 15 shards, 3 accounts, key embedded')
+          PY
 
       - name: Wait for chunk plan on main (avoid 404-born workers)
         if: ${{ inputs.action == 'start' }}
         timeout-minutes: 30
         run: |
-          # 2026-12-23 事故：worker 比 plan 入库更早启动 -> 第 1 个 cell 404 ->
-          # 5 个内核全 ERROR，20 核静默空转。推之前先确认 plan 已在 main 上。
           GRP="${{ inputs.grp }}"
           URL="https://raw.githubusercontent.com/Barry-Wuu/goldbach-warzone-run/main/chunk_plan_${GRP}_p8.json"
           end=$((SECONDS+1500))
@@ -82,41 +109,72 @@ jobs:
           echo "chunk_plan_${GRP}_p8.json 仍未入库（等 25 分钟），放弃推 worker"
           exit 1
 
-      - name: Push 5 shard workers (20 cores)
+      - name: Push 15 shard workers (60 cores, 3 accounts)
         if: ${{ inputs.action == 'start' }}
-        timeout-minutes: 45
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
+        timeout-minutes: 75
         run: |
-          # Kaggle SaveKernel 限流很紧（连续推会 429）：已经推成功的跳过，
-          # 其余反复重试直到 5 个齐或总时长耗尽（不再因单条 429 直接失败）。
-          GRP="${{ inputs.grp }}"
-          d0=0; d1=0; d2=0; d3=0; d4=0
-          end=$((SECONDS+2000))
-          while [ $((d0+d1+d2+d3+d4)) -lt 5 ] && [ $SECONDS -lt $end ]; do
-            for i in 0 1 2 3 4; do
-              eval "cur=\$d$i"
-              [ "$cur" = "1" ] && continue
-              # 已经在跑的分片不要重推（否则会打断健康会话）
-              st=$(python3 -m kaggle kernels status "wubarry/p8-${GRP}-cert-worker-s${i}o5" 2>&1 \
-                   | grep -o 'KernelWorkerStatus\.[A-Za-z]*' | head -1)
-              case "$st" in
-                KernelWorkerStatus.RUNNING|KernelWorkerStatus.INQUEUE|KernelWorkerStatus.QUEUED|KernelWorkerStatus.WAITING|KernelWorkerStatus.PENDING)
-                  echo "s${i} already $st, skip（不打断已有会话）"
-                  eval "d$i=1"
-                  continue
-                  ;;
-              esac
-              if python3 -m kaggle kernels push -p "kaggle_fleet/p8_${GRP}_shard${i}of5" -t 41400 2>&1; then
-                echo "pushed s${i}"
-                eval "d$i=1"
-              else
-                echo "s${i} push 失败（429 限流），稍后重试"
-              fi
-              sleep 25
-            done
-            [ $((d0+d1+d2+d3+d4)) -lt 5 ] && sleep 60
-          done
-          echo "pushed: s0=$d0 s1=$d1 s2=$d2 s3=$d3 s4=$d4"
-          [ $((d0+d1+d2+d3+d4)) -eq 5 ]
+          # 3 账号各自 5 会话（单账号 batch CPU 上限 5，不超限）；Kaggle SaveKernel 限流
+          # 按账号独立，逐分片推送、已成功/已在跑的跳过，反复重试到 15 个齐或时长耗尽。
+          python3 - <<'PY' > /tmp/push_plan.sh
+          import json
+          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          tok = {'wubarry': '"$KAGGLE_TOKEN"', 'barrywuqq0': '"$KAGGLE_TOKEN_0"', 'barrywuqq1': '"$KAGGLE_TOKEN_1"'}
+          for x in m['shards']:
+              print("export KAGGLE_API_TOKEN=%s" % tok[x['owner']])
+              print('python3 -m kaggle kernels push -p "%s" -t 41400' % x['dir'])
+              print('sleep 12')
+          PY
+          # 逐分片按 manifest 顺序推送，每个分片先看状态再决定是否推
+          python3 - <<'PY'
+          import json, os, subprocess, sys, time
+          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
+          ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
+          end = time.time() + 3900
+          done = set()
+          while len(done) < 15 and time.time() < end:
+              for x in m['shards']:
+                  i = x['shard']
+                  if i in done:
+                      continue
+                  env = os.environ.copy()
+                  env['KAGGLE_API_TOKEN'] = os.environ[tok[x['owner']]]
+                  slug = x['slug']
+                  try:
+                      r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', slug],
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                         env=env, timeout=90)
+                      out = r.stdout.decode('utf-8', 'replace')
+                      import re
+                      mm = re.search(r'KernelWorkerStatus\.(\w+)', out)
+                      st = mm.group(1) if mm else ''
+                      if st in ALIVE:
+                          print('s%-2d (%s) already %s, skip' % (i, x['owner'], st), flush=True)
+                          done.add(i)
+                          continue
+                  except Exception as e:
+                      print('s%-2d status probe err %r' % (i, repr(e)[:80]), flush=True)
+                  r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'push',
+                                      '-p', x['dir'], '-t', '41400'],
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     env=env, timeout=300)
+                  out = r.stdout.decode('utf-8', 'replace')
+                  if r.returncode == 0:
+                      print('s%-2d (%s) pushed -> %s' % (i, x['owner'], slug), flush=True)
+                      done.add(i)
+                  else:
+                      print('s%-2d (%s) push failed (429/limit), retry later: %s'
+                            % (i, x['owner'], out.strip()[-140:]), flush=True)
+                  time.sleep(10)
+              if len(done) < 15:
+                  time.sleep(45)
+          print('pushed: %d/15' % len(done), flush=True)
+          assert len(done) == 15, 'only %d/15 workers pushed' % len(done)
+          PY
 
       - name: Commit launched marker (only once per grp)
         if: ${{ inputs.action == 'start' }}
@@ -126,46 +184,53 @@ jobs:
             python3 - "$f" "${{ inputs.grp }}" <<'PY'
           import json, sys, time
           f, grp = sys.argv[1], sys.argv[2]
-          json.dump({'grp': grp, 'nshard': 5, 'workers': 4,
-                     'slugs': ['wubarry/p8-%s-cert-worker-s%do5' % (grp, i) for i in range(5)],
+          m = json.load(open('kaggle_fleet/p8_%s_manifest.json' % grp))
+          json.dump({'grp': grp, 'nshard': 15, 'workers': 4, 'accounts': m['accounts'],
+                     'slugs': [x['slug'] for x in m['shards']],
                      'pushed_at': time.strftime('%Y-%m-%d %H:%M:%S')},
                     open(f, 'w'), ensure_ascii=False, indent=1)
           PY
             git config user.name 'prove2me-bot'
             git config user.email 'bot@prove2me.local'
             git add "$f"
-            git diff --staged --quiet || (git commit -m "chore(kaggle-p8): launch 20-core fleet for ${{ inputs.grp }}" && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
+            git diff --staged --quiet || (git commit -m "chore(kaggle-p8): launch 80-core (3-account) fleet for ${{ inputs.grp }}" && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
           fi
 
       - name: Diagnose worker failures (kernel logs + raw API)
         if: ${{ inputs.action == 'diag' }}
         env:
           KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
         run: |
-          mkdir -p /tmp/kdiag
-          for i in 0 1 2 3 4; do
-            slug="wubarry/p8-${{ inputs.grp }}-cert-worker-s${i}o5"
-            echo "===== ${slug} ====="
-            python3 -m kaggle kernels status "${slug}" 2>&1 || true
-            python3 -m kaggle kernels output -p "/tmp/kdiag/s${i}" "${slug}" 2>&1 | tail -5 || true
-            ls -la "/tmp/kdiag/s${i}" 2>/dev/null | head -20 || true
-            for f in /tmp/kdiag/s${i}/*.txt /tmp/kdiag/s${i}/*.log; do
-              if [ -f "${f}" ]; then echo "--- ${f} (tail 80) ---"; tail -80 "${f}"; fi
-            done
-          done
-          echo "===== raw API GetKernel ====="
-          for i in 0 1 2 3 4; do
-            slug="p8-${{ inputs.grp }}-cert-worker-s${i}o5"
-            echo "--- ${slug} ---"
-            curl -s -X POST "https://www.kaggle.com/api/i/kernels.KernelsService/GetKernel" \
-              -H "Authorization: Bearer ${KAGGLE_TOKEN}" -H 'Content-Type: application/json' \
-              -d "{\"kernelSlug\":\"${slug}\",\"ownerSlug\":\"wubarry\"}" | head -c 1500
-            echo
-          done
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
+          for x in m['shards']:
+              env = os.environ.copy()
+              env['KAGGLE_API_TOKEN'] = os.environ[tok[x['owner']]]
+              print('===== s%-2d %s =====' % (x['shard'], x['slug']))
+              r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', x['slug']],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=90)
+              print(r.stdout.decode('utf-8', 'replace').strip()[-300:])
+          PY
 
       - name: Status
         if: ${{ inputs.action == 'status' }}
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
         run: |
-          for i in 0 1 2 3 4; do
-            python3 -m kaggle kernels status "wubarry/p8-${{ inputs.grp }}-cert-worker-s${i}o5" 2>&1 || true
-          done
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
+          for x in m['shards']:
+              env = os.environ.copy()
+              env['KAGGLE_API_TOKEN'] = os.environ[tok[x['owner']]]
+              r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', x['slug']],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=90)
+              print('s%-2d %s : %s' % (x['shard'], x['slug'], r.stdout.decode('utf-8','replace').strip()[-120:]))
+          PY
