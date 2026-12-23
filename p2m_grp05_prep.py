@@ -288,10 +288,24 @@ def main():
 
     # ---- chunk
     if a.stage in ('all', 'chunks'):
+        # 外部已 Proved link 段已完整覆盖的 chunk 区间：不再建节点（我们 link 的 sketch
+        # 会直接 import + exact 外部定理，这些 chunk 永远用不到）。未覆盖区间照常建。
+        try:
+            import p2m_ext_links as EXT
+            ext_segs = EXT.external_proved_segments(
+                g, GRP, PART, BASE, NLINK, LINK_BLOCKS, CHUNK,
+                parent_tid=PARENT_TID, refresh=True)
+        except Exception as e:
+            log('ext segments scan failed: %r' % (repr(e)[:100],))
+            ext_segs = []
         made = []
+        n_cov_skip = 0
         for s in range(1, NLINK + 1):
             first = 1 + (s - 1) * NCHUNK
-            part = [k for k in range(first, first + NCHUNK) if k >= a.start]
+            ks_all = [k for k in range(first, first + NCHUNK) if k >= a.start]
+            part = [k for k in ks_all
+                    if not (ext_segs and EXT.covered_by_external(BASE + (k - 1) * CHUNK, CHUNK, ext_segs))]
+            n_cov_skip += len(ks_all) - len(part)
             for i in range(0, len(part), BATCH):
                 ks = part[i:i + BATCH]
                 if a.dry_run:
@@ -318,7 +332,7 @@ def main():
                             made.append(chunk_name(k, 'b'))
                 time.sleep(BATCH_PAUSE)
             if s % 10 == 0:
-                log('link s%02d 的 chunk 提交完毕（累计 %d）' % (s, len(made)))
+                log('link s%02d 的 chunk 提交完毕（累计 %d，跳过外部已证覆盖 %d）' % (s, len(made), n_cov_skip))
 
     # ---- 回收 tid + 落盘
     # --stage links 时 chunk 阶段没跑，made 未定义；收尾无条件引用会 UnboundLocalError。
