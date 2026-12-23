@@ -33,8 +33,11 @@ NS = 'Richstein2001'
 DEFAULT = {'nlink': 8, 'nchunk': 250, 'link_blocks': 5000, 'chunk': 20}
 
 
-def struct_path(grp):
-    return os.path.join(WD, 'p8_struct_%s.json' % grp)
+def struct_path(grp, tag=None):
+    tag = (tag if tag is not None else os.environ.get('P2M_TAG', '')) or 'p8'
+    if tag == 'p8':
+        return os.path.join(WD, 'p8_struct_%s.json' % grp)
+    return os.path.join(WD, '%s_struct_%s.json' % (tag, grp))
 
 
 def save_struct(grp, nlink, nchunk, link_blocks, chunk=20, source='detect'):

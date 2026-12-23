@@ -130,19 +130,20 @@ print('all files ready in', WD, '| plan =', _pn)
 tpl = json.load(open(os.path.join(WD, 'kaggle_worker_grp05.ipynb')))
 
 
-def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base, owner='wubarry', cap=5):
+def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base, owner='wubarry', cap=5,
+          tag='p8', parent_tid=''):
     nb = json.loads(json.dumps(tpl))
     cells = nb['cells']
-    plan = 'chunk_plan_%s_p8.json' % grp
-    links = '%s_open_links_p8.json' % grp
-    index = 'block_index_%s_p8.json' % grp
+    plan = 'chunk_plan_%s_%s.json' % (grp, tag)
+    links = '%s_open_links_%s.json' % (grp, tag)
+    index = 'block_index_%s_%s.json' % (grp, tag)
     files = [f.replace('@@PLAN@@', plan).replace('@@LINKS@@', links)
              .replace('@@INDEX@@', index) for f in FILES]
 
     cells[0]['source'] = [
-        "# Kaggle 云端证书工人 · part_8 %s（Richstein 分段筛 Goldbach）\n" % grp,
+        "# Kaggle 云端证书工人 · %s %s（Richstein 分段筛 Goldbach）\n" % (tag, grp),
         "\n",
-        "> 目标：按各账号实际并发能力分片（%d 分片 × 4 核），算 part_8 %s 的 2000 个 chunk（base=%d）。\n" % (nshard, grp, base),
+        "> 目标：按各账号实际并发能力分片（%d 分片 × 4 核），算 %s %s 的 2000 个 chunk（base=%d）。\n" % (nshard, tag, grp, base),
         "> 与 GH Actions 20 路并行；chunk 全 Proved 后归约 link → 父节点。\n",
         "> 由 CI workflow `kaggle-p8-fleet.yml` 负责 push 拉起本会话。\n",
     ]
@@ -195,12 +196,12 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base, owner='w
                     "P2M_BLOCK_INDEX='%s'" % index)
     # 父节点一旦 Proved（本 grp 收官），worker 自停，释放 Kaggle 的 5 个 batch CPU 会话名额。
     # 2026-12-23 实测：grp01 的 worker 收官后仍 RUNNING 11h，把名额占满，下一个 grp 的 push 被拒。
-    parent_tid = ''
-    try:
-        _parents = json.load(open(os.path.join(WD, 'part8_grp_parents.json')))
-        parent_tid = _parents.get(grp, {}).get('tid', '')
-    except Exception:
-        parent_tid = ''
+    if not parent_tid:
+        try:
+            _parents = json.load(open(os.path.join(WD, 'part8_grp_parents.json')))
+            parent_tid = _parents.get(grp, {}).get('tid', '')
+        except Exception:
+            parent_tid = ''
     _pl = ("keys = [k for k in _all_keys if (sum(ord(c) for c in k) % KAGGLE_NSHARD) == KAGGLE_SHARD]")
     c4 = c4.replace(
         _pl,
@@ -239,6 +240,8 @@ def main():
     ap.add_argument('--nshard', type=int, default=0, help='0=按 account_caps.json 自动')
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--out', default='')
+    ap.add_argument('--tag', default='p8', help='文件/slug 标签，如 p8 / p6')
+    ap.add_argument('--parents', default='', help='parents json（默认 part<tag数>_grp_parents.json / part8）')
     ap.add_argument('--accounts', default=','.join(ACCOUNTS))
     args = ap.parse_args()
     ACCOUNTS = tuple(a.strip() for a in args.accounts.split(',') if a.strip())
@@ -248,21 +251,30 @@ def main():
         smap = smap[:args.nshard]
     nshard = len(smap)
     grp = args.grp
+    tag = args.tag
+    parents_file = args.parents or (
+        'part8_grp_parents.json' if tag == 'p8' else 'part%s_grp_parents.json' % tag[1:])
+    try:
+        _parents = json.load(open(os.path.join(WD, parents_file), encoding='utf-8'))
+    except Exception:
+        _parents = {}
     n = int(grp[3:])
-    base = 57000000 + (n - 1) * 40000
-    slug_prefix = 'p8-%s-cert-worker' % grp
-    title_prefix = 'p8 %s cert worker' % grp
+    base = int(_parents.get(grp, {}).get('base') or (57000000 + (n - 1) * 40000))
+    parent_tid = _parents.get(grp, {}).get('tid', '')
+    slug_prefix = '%s-%s-cert-worker' % (tag, grp)
+    title_prefix = '%s %s cert worker' % (tag, grp)
     manifest = []
     for i, own, cap in smap:
-        d = args.out or os.path.join(OUT, 'p8_%s_shard%dof%d' % (grp, i, nshard))
-        build(grp, i, nshard, d, slug_prefix, title_prefix, base, owner=own, cap=cap)
+        d = args.out or os.path.join(OUT, '%s_%s_shard%dof%d' % (tag, grp, i, nshard))
+        build(grp, i, nshard, d, slug_prefix, title_prefix, base, owner=own, cap=cap,
+              tag=tag, parent_tid=parent_tid)
         slug = '%s/%s-s%do%d' % (own, slug_prefix, i, cap)
         manifest.append({'shard': i, 'owner': own, 'cap': cap, 'slug': slug,
                          'dir': os.path.relpath(d, WD)})
         print('built', d, '->', slug)
-    mf = os.path.join(OUT, 'p8_%s_manifest.json' % grp)
+    mf = os.path.join(OUT, '%s_%s_manifest.json' % (tag, grp))
     os.makedirs(OUT, exist_ok=True)
-    json.dump({'grp': grp, 'nshard': nshard, 'workers': args.workers,
+    json.dump({'grp': grp, 'tag': tag, 'nshard': nshard, 'workers': args.workers,
                'accounts': list(ACCOUNTS), 'caps': CAPS, 'shards': manifest},
               open(mf, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     print('manifest', mf)

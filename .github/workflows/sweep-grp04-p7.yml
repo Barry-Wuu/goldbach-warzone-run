@@ -1,0 +1,233 @@
+name: sweep-grp04-p7
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_chunks:
+        description: 'max chunks per sweep'
+        required: false
+        default: '96'
+
+concurrency:
+  group: sweep-grp04-p7
+  cancel-in-progress: false
+
+env:
+  P2M_GRP: grp04
+  P2M_PART: part_7
+  P2M_GRPBASE: '56120000'
+  P2M_IDS_FILE: all_grp04_ids_p7.json
+  P2M_PLAN_FILE: chunk_plan_grp04_p7.json
+  P2M_LINKS_FILE: grp04_open_links_p7.json
+  P2M_CLAIMS_FILE: local_claims_grp04_p7.json
+  P2M_PROVED_CACHE: proved_cache_grp04_p7.json
+  P2M_ZONE_COUNT: '2000'
+  P2M_BLOCK_INDEX: block_index_grp04_p7.json
+  P2M_BUSY_WORKFLOW: sweep-grp04-p7.yml
+  P2M_PARENT_TID: 7b023606-ac29-5acf-a09c-261e77676d11
+  # 优化结构：20 link × 100 chunk × 20 块（替代传统 80×25×20）
+  # 切分结构不写死：p2m_p8_struct.py 优先读 p7_struct_<grp>.json（bootstrap 探测平台
+  # 已有切分后写入），其次平台探测，最后默认 20 link x 100 chunk x 2000 块。
+  # 2026-12-23 grp05 事故：平台上已有 80 link x 500 块，写死会导致区间错位、父归约断裂。
+  P2M_CHUNK: '20'
+  P2M_TAG: p7
+  P2M_CLAIM_TTL: '1800'
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      matrix: ${{ steps.s.outputs.matrix }}
+    steps:
+      # 自己 clone 而不是用 actions/checkout：checkout 偶尔会瞬时失败（历史教训）。
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy
+
+
+      - name: Kaggle fleet guard (revive dead 20-core fleet)
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Kaggle 60 核线自愈（3 账号 × 5 会话）：15 个 worker 全灭（ERROR/CANCELLED）就重拉。
+          # 挂在每轮 sweep 上而不是只靠 cron——GitHub 的 scheduled 触发可能长时间不 fire。
+          pip install kaggle six >/dev/null 2>&1 || true
+          mkdir -p ~/.kaggle
+          printf '%s' "$KAGGLE_TOKEN" > ~/.kaggle/access_token
+          chmod 600 ~/.kaggle/access_token
+          python3 p2m_kaggle_guard.py || true
+
+
+      - id: s
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAX_CHUNKS: ${{ inputs.max_chunks }}
+          P2M_STATUS_FILE: state/chunk_status_grp04_p7.json
+        run: |
+          python p2m_sweep.py --sketch-only --parent-tid 7b023606-ac29-5acf-a09c-261e77676d11
+          python p2m_dispatch.py --cap 96 --max "${MAX_CHUNKS:-96}" --github-output
+          P2M_AUTOSPLIT_WD="$GITHUB_WORKSPACE" P2M_ZONE=grp04p7 \
+            P2M_PREP=p2m_grp05_prep P2M_PLAN_NAME=chunk_plan_grp04_p7.json \
+            python p2m_auto_split.py || true
+
+      - name: Parent reduction
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          # 不加 --force：父归约只在全部 link 证完且区间连续覆盖时才提交（脚本自带护栏）。
+          python p2m_parent_proof.py --parents-file parent_tids_grp04_p7.json \
+            --links-file grp04_link_nodes_p7.json --submit || true
+
+      - name: Commit refreshed registry
+        run: |
+          git config user.name  'prove2me-bot'
+          git config user.email 'bot@prove2me.local'
+          git add all_grp04_ids_p7.json chunk_plan_grp04_p7.json grp04_open_links_p7.json \
+                  plan_run.json local_claims_grp04_p7.json block_index_grp04_p7.json \
+                  proved_cache_grp04_p7.json grp04_link_nodes_p7.json || true
+          git diff --staged --quiet || (git commit -m 'sweep: refresh grp04-p7 chunk registry' && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
+
+  chunk:
+    needs: sweep
+    if: ${{ needs.sweep.outputs.matrix != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.sweep.outputs.matrix) }}
+    steps:
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 15s"
+            sleep 15
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy
+
+      - name: Close chunk ${{ matrix.key }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_TID: ${{ matrix.tid }}
+          P2M_B0: ${{ matrix.b0 }}
+          P2M_PLAN: chunk_plan_grp04_p7.json
+          P2M_NB: ${{ matrix.nb }}
+          P2M_FOK: ${{ matrix.fok }}
+          P2M_EMIT: ${{ matrix.emit }}
+          P2M_RUN5: '1'
+          P2M_DEF_FOK: '15425888400'
+          P2M_DEF_EMIT: 'emit_cover20_tight_ext6.py'
+          P2M_DEF_IMPORT_FW: 'RSFrame_lib'
+          P2M_IMPORT_FW: ${{ matrix.import_fw }}
+          P2M_NOWAIT: '1'
+          P2M_WAIT_SEC: '30'
+          P2M_GUARD_LINKS: grp04_open_links_p7.json
+          P2M_BLOCK_INDEX: block_index_grp04_p7.json
+        run: |
+          python p2m_chunk_pipeline_fast.py "${{ matrix.key }}"
+
+      - name: Upload state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: state-${{ matrix.key }}
+          path: state/
+          if-no-files-found: ignore
+
+  # 自续跑：只有「仍有未证 chunk」才续跑；战区清空后自然停止。
+  rechain:
+    needs: [sweep]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          echo "checkout failed after 6 attempts"
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy
+
+      - name: Chain next round
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          P2M_WORKFLOW: sweep-grp04-p7.yml
+          P2M_MAX_CHUNKS: '96'
+        run: |
+          python p2m_rechain.py || true
+
+      - name: Advance to next part8 grp when this one is Proved
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 p2m_part_advance.py || true

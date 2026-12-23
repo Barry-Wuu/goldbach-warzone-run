@@ -27,7 +27,8 @@ WF = 'kaggle-p8-fleet.yml'
 ACCOUNTS = ['wubarry', 'barrywuqq0', 'barrywuqq1']
 TOK = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
 CAPS_FILE = 'kaggle_fleet/account_caps.json'
-SLUG = '%s/p8-%s-cert-worker-s%do%d'
+TAG = os.environ.get('P2M_TAG', 'p8') or 'p8'
+SLUG = '%s/' + TAG + '-%s-cert-worker-s%do%d'
 ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
 DEAD = ('ERROR', 'CANCELLED', 'CANCELED')
 WD = os.environ.get('P2M_WD') or os.getcwd()
@@ -65,7 +66,7 @@ def gh(path, method='GET', payload=None):
 
 def active_grp():
     try:
-        st = json.load(open(os.path.join(WD, 'part8_state.json'), encoding='utf-8'))
+        st = json.load(open(os.path.join(WD, 'part%s_state.json' % TAG[1:]), encoding='utf-8'))
     except Exception as e:
         log('读 part8_state.json 失败 %r' % (e,))
         return None
@@ -81,10 +82,10 @@ def active_grp():
 
 def plan_ready(grp):
     """plan 必须已入库：worker 第 1 个 cell 拉不到就 404 崩（历史事故点）。"""
-    local = os.path.join(WD, 'chunk_plan_%s_p8.json' % grp)
+    local = os.path.join(WD, 'chunk_plan_%s_%s.json' % (grp, TAG))
     if not os.path.exists(local):
         return False
-    url = 'https://raw.githubusercontent.com/%s/main/chunk_plan_%s_p8.json' % (REPO, grp)
+    url = 'https://raw.githubusercontent.com/%s/main/chunk_plan_%s_%s.json' % (REPO, grp, TAG)
     try:
         req = urllib.request.Request(url, headers={'User-Agent': 'p2m-kaggle-guard'})
         with urllib.request.urlopen(req, timeout=60) as r:
@@ -123,7 +124,7 @@ def fleet_run_active():
 def dispatch_start(grp):
     try:
         gh('/repos/%s/actions/workflows/%s/dispatches' % (REPO, WF),
-           method='POST', payload={'ref': 'main', 'inputs': {'grp': grp, 'action': 'start'}})
+           method='POST', payload={'ref': 'main', 'inputs': {'grp': grp, 'action': 'start', 'tag': TAG}})
         log('已 dispatch %s (grp=%s action=start)' % (WF, grp))
         return True
     except urllib.error.HTTPError as e:

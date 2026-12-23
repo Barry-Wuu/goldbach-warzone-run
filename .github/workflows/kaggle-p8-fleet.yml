@@ -14,6 +14,10 @@ on:
         description: '目标 grp（grp01..grp25）'
         required: true
         default: 'grp01'
+      tag:
+        description: '战区 tag（p8 / p6 / p7 / p9 / p10 ...，决定文件与 slug 前缀）'
+        required: false
+        default: 'p8'
       action:
         description: 'start=删旧+推worker / stop=删worker / status=查状态 / diag=诊断 / probe=重测账号并发上限'
         required: true
@@ -88,7 +92,7 @@ jobs:
               env = os.environ.copy()
               env['KAGGLE_API_TOKEN'] = os.environ[tok[owner]]
               for i, cap in sorted(by_owner[owner]):
-                  slug = '%s/p8-%s-cert-worker-s%do%d' % (owner, grp, i, cap)
+                  slug = '%s/%s-%s-cert-worker-s%do%d' % (owner, '${{ inputs.tag }}', grp, i, cap)
                   r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'delete', '-y', slug],
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=90)
                   print('delete', slug, '->', r.returncode, flush=True)
@@ -114,10 +118,10 @@ jobs:
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          python3 gen_p8_kaggle_fleet.py --grp "${{ inputs.grp }}" --workers 4
+          python3 gen_p8_kaggle_fleet.py --grp "${{ inputs.grp }}" --workers 4 --tag "${{ inputs.tag }}"
           python3 - <<'PY'
           import json
-          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          m = json.load(open('kaggle_fleet/${{ inputs.tag }}_${{ inputs.grp }}_manifest.json'))
           n = m['nshard']
           assert n == len(m['shards']) and n >= 1
           d0 = m['shards'][0]['dir']
@@ -130,7 +134,7 @@ jobs:
         timeout-minutes: 30
         run: |
           GRP="${{ inputs.grp }}"
-          URL="https://raw.githubusercontent.com/Barry-Wuu/goldbach-warzone-run/main/chunk_plan_${GRP}_p8.json"
+          URL="https://raw.githubusercontent.com/Barry-Wuu/goldbach-warzone-run/main/chunk_plan_${GRP}_${{ inputs.tag }}.json"
           end=$((SECONDS+1500))
           while [ $SECONDS -lt $end ]; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' "$URL" || echo 000)
@@ -138,7 +142,7 @@ jobs:
             if [ "$code" = "200" ]; then echo "plan ok"; exit 0; fi
             sleep 30
           done
-          echo "chunk_plan_${GRP}_p8.json 仍未入库（等 25 分钟），放弃推 worker"
+          echo "chunk_plan_${GRP}_${{ inputs.tag }}.json 仍未入库（等 25 分钟），放弃推 worker"
           exit 1
 
       - name: Push dynamic shard workers (按账号并发能力用满核)
@@ -153,7 +157,7 @@ jobs:
           # 已成功/已在跑的跳过；账号级「too new」快速跳过该账号，不阻塞其余账号。
           python3 - <<'PY'
           import json, os, re, subprocess, sys, time
-          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          m = json.load(open('kaggle_fleet/${{ inputs.tag }}_${{ inputs.grp }}_manifest.json'))
           N = m['nshard']
           tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
           ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
@@ -219,12 +223,12 @@ jobs:
       - name: Commit launched marker (only once per grp)
         if: ${{ inputs.action == 'start' }}
         run: |
-          f="p8_kaggle_${{ inputs.grp }}.json"
+          f="${{ inputs.tag }}_kaggle_${{ inputs.grp }}.json"
           if [ ! -f "$f" ]; then
             python3 - "$f" "${{ inputs.grp }}" <<'PY'
           import json, sys, time
           f, grp = sys.argv[1], sys.argv[2]
-          m = json.load(open('kaggle_fleet/p8_%s_manifest.json' % grp))
+          m = json.load(open('kaggle_fleet/${{ inputs.tag }}_%s_manifest.json' % grp))
           json.dump({'grp': grp, 'nshard': m['nshard'], 'workers': 4, 'accounts': m['accounts'],
                      'caps': m['caps'], 'slugs': [x['slug'] for x in m['shards']],
                      'pushed_at': time.strftime('%Y-%m-%d %H:%M:%S')},
@@ -245,7 +249,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, subprocess, sys
-          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          m = json.load(open('kaggle_fleet/${{ inputs.tag }}_${{ inputs.grp }}_manifest.json'))
           tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
           for x in m['shards']:
               env = os.environ.copy()
@@ -265,7 +269,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, subprocess, sys
-          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
+          m = json.load(open('kaggle_fleet/${{ inputs.tag }}_${{ inputs.grp }}_manifest.json'))
           tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
           for x in m['shards']:
               env = os.environ.copy()
