@@ -69,6 +69,21 @@ jobs:
       - name: Install deps
         run: pip install numpy
 
+
+      - name: Kaggle fleet guard (revive dead 20-core fleet)
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Kaggle 20 核线自愈：5 个 worker 全灭（ERROR/CANCELLED）就重拉。
+          # 挂在每轮 sweep 上而不是只靠 cron——GitHub 的 scheduled 触发可能长时间不 fire。
+          pip install kaggle six >/dev/null 2>&1 || true
+          mkdir -p ~/.kaggle
+          printf '%s' "$KAGGLE_TOKEN" > ~/.kaggle/access_token
+          chmod 600 ~/.kaggle/access_token
+          python3 p2m_kaggle_guard.py || true
+
+
       - id: s
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
