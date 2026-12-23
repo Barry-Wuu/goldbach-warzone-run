@@ -20,7 +20,7 @@
   P2M_NLINK=20 P2M_LINK_BLOCKS=2000 P2M_NCHUNK=100 P2M_CHUNK=20 P2M_TAG=p8 \
   python p2m_bootstrap_links_conc.py
 """
-import json, os, sys, threading, time
+import json, os, re, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 WD = os.path.dirname(os.path.abspath(__file__))
@@ -90,29 +90,53 @@ def resolve_already(nm):
     return None
 
 
+def link_range_ok(tid, lo, hi):
+    """同名节点是不是我们这次要的区间？
+
+    2026-12-23 grp05 事故：平台上已有一条 80-link（500 块/link）流水线建了
+    s01..s80，我们这边是 20-link（2000 块/link）结构。旧逻辑只要 find_tid 找到
+    同名节点就照单全收，于是把 500 块的 link 当成 2000 块用 —— plan 里多出
+    2200 条、link 区间断裂、父归约永远合不拢（link 数=0、todo=0，40 核空转）。
+    现在必须校验区间，区间不符就当「名字被占」，换后缀名重建。
+    """
+    try:
+        d = prep.g('/theorems/%s' % tid)
+    except Exception:
+        return False
+    fs = d.get('formal_statement') or ''
+    m = re.search(r'hlo\s*:\s*(\d+)\s*<=\s*b.*?hhi\s*:\s*b\s*<\s*(\d+)', fs, re.S)
+    if not m:
+        return False
+    return int(m.group(1)) == int(lo) and int(m.group(2)) == int(hi)
+
+
 def one(s):
     label = 's%02d' % s
-    nm = prep.link_name(s)
-    # 1) 平台上已存在（前序 run 提交过但没落盘）
-    t = prep.find_tid(nm)
-    if t:
-        return label, t, 'found'
-    # 2) 提交 plain 名
-    r = submit_one(prep.link_prob(s, ''), 'link ' + label)
-    if r == 'ALREADY':
-        t = resolve_already(nm)
+    lo = prep.link_b0(s)
+    hi = lo + prep.LINK_BLOCKS
+    # 名字后缀阶梯：plain -> b -> c -> d ...（平台名被占时逐个试）
+    for suf in ('', 'b', 'c', 'd', 'e'):
+        nm = prep.link_name(s, suf)
+        t = prep.find_tid(nm)
         if t:
-            return label, t, 'found-after-already'
-        # 预留名坑：plain 名被占但节点查不到 → 回退 b 变体
-        lab2 = label + 'b'
-        r2 = submit_one(prep.link_prob(s, 'b'), 'link ' + lab2)
-        if r2 == 'ALREADY':
-            r2 = resolve_already(prep.link_name(s, 'b'))
-        if r2 and r2 != 'ALREADY':
-            return lab2, r2, 'created-b'
-        return label, None, 'failed'
-    if r:
-        return label, r, 'created'
+            if link_range_ok(t, lo, hi):
+                return (label + suf), t, ('found' if not suf else 'found-' + suf)
+            log('%s: 同名节点区间不符（期望 [%d,%d)），换后缀' % (nm, lo, hi))
+            continue
+        r = submit_one(prep.link_prob(s, suf), 'link ' + nm)
+        if r == 'ALREADY':
+            t = resolve_already(nm)
+            if t:
+                if link_range_ok(t, lo, hi):
+                    return (label + suf), t, ('found-after-already' if not suf else 'found-after-already-' + suf)
+                log('%s: already 的节点区间也不符，换后缀' % nm)
+                continue
+            # 预留名坑：plain 名被占但节点查不到 -> 试下一个后缀
+            log('%s: 名字被占且查不到节点，试下一个后缀' % nm)
+            continue
+        if r:
+            return (label + suf), r, ('created' if not suf else 'created-' + suf)
+        log('%s: 提交失败' % nm)
     return label, None, 'failed'
 
 
