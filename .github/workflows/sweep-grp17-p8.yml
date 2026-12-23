@@ -26,9 +26,9 @@ env:
   P2M_BUSY_WORKFLOW: sweep-grp17-p8.yml
   P2M_PARENT_TID: 921d17ba-c89d-5e21-8518-beacafe24a08
   # 优化结构：20 link × 100 chunk × 20 块（替代传统 80×25×20）
-  P2M_NLINK: '20'
-  P2M_NCHUNK: '100'
-  P2M_LINK_BLOCKS: '2000'
+  # 切分结构不写死：p2m_p8_struct.py 优先读 p8_struct_<grp>.json（bootstrap 探测平台
+  # 已有切分后写入），其次平台探测，最后默认 20 link x 100 chunk x 2000 块。
+  # 2026-12-23 grp05 事故：平台上已有 80 link x 500 块，写死会导致区间错位、父归约断裂。
   P2M_CHUNK: '20'
   P2M_TAG: p8
   P2M_CLAIM_TTL: '1800'

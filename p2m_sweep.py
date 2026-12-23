@@ -25,8 +25,13 @@ GRP = os.environ.get('P2M_GRP', 'grp17')
 PART = os.environ.get('P2M_PART', 'part_3')
 GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
 CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
-NCHUNK = int(os.environ.get('P2M_NCHUNK', '25'))          # 每 link 的 chunk 数
-LINK_BLOCKS = int(os.environ.get('P2M_LINK_BLOCKS', '500'))  # 每 link 块数
+# 每 link 的 chunk 数 / 块数：兼容模式 —— 优先用 p8_struct_<grp>.json（bootstrap
+# 探测平台已有切分后写入），其次环境变量，最后平台探测/默认。
+# 2026-12-23 grp05 事故：平台上是 80 link × 500 块，硬编码 20/100/2000 会错位。
+import p2m_p8_struct as _pstruct
+_STRUCT = _pstruct.resolve(GRP, GRPBASE, part=PART, chunk=CHUNK)
+NCHUNK = int(_STRUCT['nchunk'])
+LINK_BLOCKS = int(_STRUCT['link_blocks'])
 # 本轮算好的 chunk 状态表：写盘给 dispatch 复用（同一轮不必查两遍平台）
 STATUS_CACHE = {}
 

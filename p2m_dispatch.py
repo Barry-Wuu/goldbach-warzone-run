@@ -22,7 +22,11 @@ GRP = os.environ.get('P2M_GRP', 'grp17')
 PART = os.environ.get('P2M_PART', 'part_3')
 GRPBASE = int(os.environ.get('P2M_GRPBASE', '52640000'))
 CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
-NCHUNK = int(os.environ.get('P2M_NCHUNK', '25'))   # 每 link 的 chunk 数
+# 每 link 的 chunk 数：兼容模式（见 p2m_p8_struct.py）—— 优先用 p8_struct_<grp>.json，
+# 其次环境变量，最后平台探测。chunk -> link 的映射依赖它，结构错了会派错活。
+import p2m_p8_struct as _pstruct
+_STRUCT = _pstruct.resolve(GRP, GRPBASE, part=PART, chunk=CHUNK)
+NCHUNK = int(_STRUCT['nchunk'])
 # 放弃阈值：只对**实质**失败生效（平台侧的瞬时错误不算，见 TRANSIENT_MARKS）。
 # 2026-12-23: 原值 3 太紧 —— 一个 chunk 被 guard 的词法超时连撞 3 次就会被 CI 永久放弃，
 # 只能等别的会话手工重投。放宽到 5。

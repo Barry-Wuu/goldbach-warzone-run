@@ -54,30 +54,46 @@ jobs:
       - name: Install deps
         run: pip install numpy requests
 
-      - name: Resolve grp params -> env
+      - name: Resolve grp params -> env (兼容模式：沿用平台已有切分)
         env:
           GRP_IN: ${{ inputs.grp }}
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
           python3 - <<'PY' >> "$GITHUB_ENV"
-          import json, os
+          import json, os, sys
+          sys.path.insert(0, os.getcwd())
           grp = os.environ['GRP_IN'].strip()
           parents = json.load(open('part8_grp_parents.json', encoding='utf-8'))
           if grp not in parents:
               raise SystemExit('unknown grp: ' + grp)
+          base = parents[grp]['base']
+          # 平台可能已经有别的流水线用别的切分建过这个 grp（例：80 link × 500 块）。
+          # 探测它、沿用它，并写成结构文件给后续 sweep 用 —— 不抢名字、不重复证明。
+          import p2m_p8_struct as S
+          det = S.detect(grp, base, part='part_8', chunk=20)
+          if det:
+              S.save_struct(grp, det['nlink'], det['nchunk'], det['link_blocks'], det['chunk'],
+                            source='platform:' + str(det.get('evidence')))
+              print('P2M_NLINK=%d' % det['nlink'])
+              print('P2M_NCHUNK=%d' % det['nchunk'])
+              print('P2M_LINK_BLOCKS=%d' % det['link_blocks'])
+              print('P2M_STRUCT_SOURCE=platform')
+          else:
+              print('P2M_NLINK=20')
+              print('P2M_NCHUNK=100')
+              print('P2M_LINK_BLOCKS=2000')
+              print('P2M_STRUCT_SOURCE=default')
           print('GRP=' + grp)
           print('P2M_GRP=' + grp)
           print('P2M_PART=part_8')
-          print('P2M_GRPBASE=%d' % parents[grp]['base'])
+          print('P2M_GRPBASE=%d' % base)
           print('P2M_PARENT_TID=' + parents[grp]['tid'])
-          print('P2M_NLINK=20')
-          print('P2M_NCHUNK=100')
-          print('P2M_LINK_BLOCKS=2000')
           print('P2M_CHUNK=20')
           print('P2M_TAG=p8')
           print('P2M_BOOT_WORKERS=12')
           PY
           source "$GITHUB_ENV"
-          echo "resolved: $GRP base=$P2M_GRPBASE tid=$P2M_PARENT_TID"
+          echo "resolved: $GRP base=$P2M_GRPBASE tid=$P2M_PARENT_TID nlink=$P2M_NLINK nchunk=$P2M_NCHUNK lb=$P2M_LINK_BLOCKS src=$P2M_STRUCT_SOURCE"
 
       - name: Bootstrap 20 links (concurrent)
         if: ${{ inputs.stage == 'links' || inputs.stage == 'all' }}
@@ -132,6 +148,7 @@ jobs:
                   chunk_plan_${GRP}_p8.json ${GRP}_link_nodes_p8.json 2>/dev/null || true
           # 实际文件名以 $GRP 开头（grpNN_*），上面第一行是防呆，补全：
           git add ${GRP}_all_links_p8.json ${GRP}_open_links_p8.json 2>/dev/null || true
+          git add p8_struct_${GRP}.json 2>/dev/null || true
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
           git commit -m "chore(${GRP}-p8): bootstrap (20 link / 2000 chunk)" || true
           for i in 1 2 3 4 5; do

@@ -38,12 +38,21 @@ PARENT_NAME = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_
 PREFIX = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
 PREAMBLE = 'import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Parity'
 TAGS = ['computational-number-theory', 'goldbach', 'richstein', 'sieve']
-# 层级参数可用环境变量覆盖：默认 20 link × 25 chunk × 20 块（历史战区由 wrapper 显式设参）。
-# 老战区（80 link）的 registry/ng 参数已固化在各自 wrapper 里，这里默认 20 防误用。
-LINK_BLOCKS = int(os.environ.get('P2M_LINK_BLOCKS', '500'))
-CHUNK = int(os.environ.get('P2M_CHUNK', '20'))
-NLINK = int(os.environ.get('P2M_NLINK', '20'))
-NCHUNK = int(os.environ.get('P2M_NCHUNK', '25'))
+# 层级参数：兼容模式 —— 优先用 p8_struct_<grp>.json（bootstrap 探测后写入），
+# 其次环境变量，最后平台探测（别人用别的切分建过这个 grp 时沿用他的）。
+# 2026-12-23 grp05 事故：平台上已有 80 link × 500 块的同名 link，
+# 我们硬编码 20/100/2000 会复用错节点 -> 区间断裂 -> 40 核空转。
+import p2m_p8_struct as _pstruct
+_STRUCT = _pstruct.resolve(GRP, BASE, part=PART,
+                            chunk=int(os.environ.get('P2M_CHUNK', '20')),
+                            env={k: v for k, v in os.environ.items()
+                                 if k in ('P2M_NLINK', 'P2M_NCHUNK', 'P2M_LINK_BLOCKS')})
+LINK_BLOCKS = int(_STRUCT['link_blocks'])
+CHUNK = int(_STRUCT['chunk'])
+NLINK = int(_STRUCT['nlink'])
+NCHUNK = int(_STRUCT['nchunk'])
+print('[prep] %s/%s 结构: %d link × %d chunk × %d 块（来源 %s）'
+      % (PART, GRP, NLINK, NCHUNK, LINK_BLOCKS, _STRUCT.get('source')), flush=True)
 TOTAL_CHUNK = NLINK * NCHUNK
 BATCH = int(os.environ.get('P2M_BATCH', '25'))
 BATCH_PAUSE = float(os.environ.get('P2M_BATCH_PAUSE', '4'))
