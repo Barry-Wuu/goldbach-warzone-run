@@ -390,7 +390,12 @@ def sketch_missing(links, ids):
         except Exception as e:
             log('absorb ext failed %s: %r' % (label, repr(e)[:100]))
             merged = None
-        if merged and (merged[1] or len(items) >= NCHUNK):
+        # 2026-12-23 grp08 事故：本地 chunk 全被外部已证段覆盖而跳过创建时 items=0、
+        # merged[1](absorbed) 也为空，但 merged[0] 全为外部已证段且已连续覆盖整个 span。
+        # 原门槛只看 merged[1] 或 len(items)>=NCHUNK，会把这种「纯外部段覆盖」误杀，
+        # 导致 11 个 link 永远不投 sketch、父节点卡 Open。放行条件补上「merged[0] 含外部段」，
+        # 后续 check_chain 仍做连续覆盖自检，不通过则不会提交。
+        if merged and (merged[1] or len(items) >= NCHUNK or any(x.get('ext') for x in merged[0])):
             items = merged[0]
             log('sketch %s 吸收外部已 Proved link 段：%d 段中 %d 段为外部节点，替代 %d 个 chunk'
                 % (label, len(items), sum(1 for x in items if x.get('ext')), len(merged[1])))
