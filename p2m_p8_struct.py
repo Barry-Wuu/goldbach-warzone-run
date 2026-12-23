@@ -12,11 +12,16 @@
 兼容模式的优先级：
   1. 结构文件 p8_struct_<grp>.json（bootstrap 探测后写进仓库，最权威）；
   2. 环境变量 P2M_NLINK / P2M_NCHUNK / P2M_LINK_BLOCKS；
-  3. 默认 20 link × 100 chunk × 2000 块（part_8 原设计）。
+  3. 默认 8 link × 250 chunk × 5000 块（见 LINK_COUNT_BUDGET.md 的实测下限）。
 
-  2026-12-23 用户决定：**默认设 20 link**（不再因平台上有别人的 80-link 切分就把
-  整个 grp 改成 80-link 结构）；别人已设的 link 由 p2m_bootstrap_links_conc.py
-  按「区间一致即吸收复用（已 Proved 优先）」收进我们的 20 槽位中。
+  2026-12-23 用户决定：**默认设 8 link**（每 link 250 chunk / 5000 块）。
+  下限来自平台对「单个 proof-sketch 的 import 编译」300 秒硬上限的实测：
+  每 link 挂 250 个 chunk 编译 130~150 秒（通过），挂 300 个就超时（ERROR:
+  Module compilation timed out after 300s）。一个 grp = 40000 块 = 2000 个
+  20 块 chunk，所以 2000/250 = 8 个 link 是地板：1~7 个 link 一定超时，
+  8 个 link 留约 2 倍余量。实测表见 LINK_COUNT_BUDGET.md。
+  别人已设的 link 由 p2m_bootstrap_links_conc.py 按「区间一致即吸收复用
+  （已 Proved 优先）」收进我们的槽位中。
 
 另外：已被别人证完的区块由 p2m_block_search 的区块级守卫跳过（不重复证明），
 所以兼容模式下我们只补真正缺的那部分。
@@ -25,7 +30,7 @@ import json, os, re, urllib.parse
 
 WD = os.path.dirname(os.path.abspath(__file__))
 NS = 'Richstein2001'
-DEFAULT = {'nlink': 20, 'nchunk': 100, 'link_blocks': 2000, 'chunk': 20}
+DEFAULT = {'nlink': 8, 'nchunk': 250, 'link_blocks': 5000, 'chunk': 20}
 
 
 def struct_path(grp):
