@@ -178,16 +178,29 @@ def expected_chunks(label, tid, ids):
 
 
 def split_registry():
-    # 被拆成两个 10 块半节点的 chunk（split_chunks_grp04.json）。
+    # 被拆成两个 10 块半节点的 chunk。
     # 出洞的 20 块 chunk 在宽池模板下装不进 1 MB 上限，拆成两个半节点后
     # 就能用 ext4 宽池把洞补上。link 的归约证明随之从 25 个分支变成 26 个。
     # 2026-12-19: 默认值写死 grp04 会让 grp05 的 link 归约读到别区的拆块表 ——
     # 被拆过的 chunk 仍按 20 块整节点归约，那个节点永远证不出来，link 永远收不了口。
-    p = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_%s.json' % GRP))
-    try:
-        return json.load(open(p, encoding='utf-8'))
-    except Exception:
-        return {}
+    # 2026-12-23: 文件名还得跟 part 对上。auto_split 写的是 split_chunks_<grp>p<part#>.json
+    # （ZONE=grp04p8 -> split_chunks_grp04p8.json），而 split_chunks_<grp>.json 是别的 part
+    # 留下的旧文件：grp04 那份是 part_3 的（b0 整整差 5,000,000）。part_8 的 grp04 读到它，
+    # 把 k1594 换成了 part_3 的半节点 -> by_cases 链在 57151860-57151879 出现 20 块空洞，
+    # 平台每次都判 CE（2026-12-23 实测 grp04 的 s16 连吃 10 个 CE）。
+    # 现在按 part 优先取、找不到才回退旧名；回退也安全，因为 expand_split 会校验 b0。
+    zone = GRP if not PART else (GRP + PART.replace('part_', 'p'))
+    names = [zone] if zone == GRP else [zone, GRP]
+    for nm in names:
+        p = os.path.join(WD, os.environ.get('P2M_SPLIT_FILE', 'split_chunks_%s.json' % nm))
+        try:
+            reg = json.load(open(p, encoding='utf-8'))
+        except Exception:
+            continue
+        if reg:
+            log('split 表: %s（%d 条）' % (os.path.basename(p), len(reg)))
+        return reg
+    return {}
 
 
 def expand_split(items):
@@ -201,6 +214,16 @@ def expand_split(items):
         except Exception:
             kn = 0
         ent = reg.get(str(kn)) if reg else None
+        if ent:
+            # 登记表的 b0 必须等于本战区里该 chunk 应有的 b0，否则这份表是别的 part 的残留。
+            # 2026-12-23: part_8 的 grp04 读到 part_3 的拆块表，k1594 被换成 b0=52151860 的
+            # 半节点，by_cases 链直接跳回 500 万块之前 -> 平台判 CE。这里按 b0 挡掉。
+            want = GRPBASE + (kn - 1) * CHUNK
+            got = int(ent.get('b0') or 0)
+            if got != want:
+                log('split 表 k%s 的 b0=%d 与本战区应有值 %d 不符（别的 part 的残留？），忽略'
+                    % (kn, got, want))
+                ent = None
         if not ent:
             it['nb'] = CHUNK
             out.append(it)
@@ -277,6 +300,27 @@ def chunk_status(items):
     return st
 
 
+def check_chain(items, b0):
+    """校验 by_cases 的块区间链：必须严格连续、单调递增、正好覆盖本 link 区间。
+
+    链一旦有洞（跳到别的区间的块号），线上的 omega 义务（¬(b < 下一个界)）就证不出来，
+    平台直接判 CE：'omega could not prove the goal' + 一个反例区间。
+    2026-12-23 实测：part_8 的 grp04 s16 因为读到了 part_3 的拆块表，
+    链在 57151860-57151879 断了 20 块，连吃 10 个 CE。所以提交前必须本地挡掉，
+    别拿平台当调试器。
+    """
+    want = b0
+    for i, it in enumerate(items):
+        got = int(it.get('b0') or 0)
+        if got != want:
+            return '第 %d 段起点 %d，应为 %d' % (i, got, want)
+        want += int(it.get('nb') or CHUNK)
+    total = b0 + NCHUNK * CHUNK
+    if want != total:
+        return '覆盖到 %d，应为 %d' % (want, total)
+    return None
+
+
 def sketch_missing(links, ids):
     """给「25 个 chunk 全部 Proved、且 sketch 未被接受/在飞」的 link 交 sketch。
 
@@ -311,6 +355,13 @@ def sketch_missing(links, ids):
         if len(items) < NCHUNK or sum(int(it.get('nb') or CHUNK) for it in items) != NCHUNK * CHUNK:
             done[label] = 'pieces=%d' % len(items)
             continue
+        b0 = GRPBASE + (s - 1) * LINK_BLOCKS
+        # 提交前自检：块区间链必须连续覆盖本 link，否则线上 omega 必 CE —— 不投。
+        bad = check_chain(items, b0)
+        if bad:
+            done[label] = 'bad_chain'
+            log('sketch %s 的块区间链不连续（%s）—— 不提交，避免平台 CE' % (label, bad))
+            continue
         # 叶子不等：平台的 sketch 可以先投、挂着 PENDING，等叶子证完再自动收口。
         # 2026-12-23 用户决定：link 的 sketch 一早就跟叶子证明一起交，
         # 不再等「所有 chunk 都 Proved」——否则最后几个 link 会一直拖住整条链。
@@ -319,7 +370,6 @@ def sketch_missing(links, ids):
         if npd < len(items):
             log('sketch %s 提前投（叶子 %d/%d 已证，其余交给平台等）'
                 % (label, npd, len(items)))
-        b0 = GRPBASE + (s - 1) * LINK_BLOCKS
         sketch = os.path.join(WD, 'p2m_sketch_%s_%s.lean' % (GRP, label))
         L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
         # 若某 chunk 由别的（平行）节点证过，import 并调用那个已证的节点。
@@ -356,23 +406,36 @@ def sketch_missing(links, ids):
                 L.append('  ' + call + 'hk%d' % i)
             else:
                 L.append('  ' + call + '(by omega)')
-        open(sketch, 'w', encoding='utf-8').write(chr(10).join(L) + chr(10))
+        content = chr(10).join(L) + chr(10)
+        open(sketch, 'w', encoding='utf-8').write(content)
+        # 内容指纹写进 explanation：下一轮若上次是 CE 且指纹相同，说明内容没改过，
+        # 再投一次还是同样的 CE —— 别拿平台当调试器刷。
+        # 2026-12-23: grp04 s16 正是因为读错拆块表、每轮都投同一份坏内容，连吃 10 个 CE。
+        import hashlib
+        sha = hashlib.sha256(content.encode('utf-8')).hexdigest()[:8]
+        last = subs[0] if subs else None
+        if last and last.get('status') == 'CE' and ('[sha256:%s]' % sha) in (last.get('explanation') or ''):
+            done[label] = 'ce_same'
+            log('sketch %s 内容未变（sha %s）且上次判 CE，不重投' % (label, sha))
+            continue
         try:
-            r = submit_sketch(tid, sketch, b0, label)
-            log('sketch %s -> %s' % (label, r))
+            r = submit_sketch(tid, sketch, b0, label, sha)
+            log('sketch %s -> %s (sha %s)' % (label, r, sha))
         except Exception as e:
             log('sketch %s failed: %s' % (label, repr(e)[:120]))
         done[label] = 'submitted'
     return done
 
 
-def submit_sketch(tid, path, b0, label):
+def submit_sketch(tid, path, b0, label, sha=''):
     import uuid
     bnd = '----wb' + uuid.uuid4().hex
     expl = ('Reduction sketch for %s link %s (blocks %d-%d): import the %d chunk theorems '
             'and dispatch b to the unique chunk covering it by nested by_cases; each chunk '
             'is a %d-block direct certificate closed by RSFrame.block_of_cov.'
             % (GRP, label, b0, b0 + NCHUNK * CHUNK, NCHUNK, CHUNK))
+    if sha:
+        expl += ' [sha256:%s]' % sha
     body = []
     for k, v in (('theorem_id', tid), ('proof_type', 'prove'), ('explanation', expl)):
         body.append(('--%s' % bnd + chr(13) + chr(10) +
