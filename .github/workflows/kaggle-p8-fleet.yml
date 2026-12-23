@@ -115,67 +115,74 @@ jobs:
           KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
           KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
           KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
-        timeout-minutes: 75
+        timeout-minutes: 30
         run: |
           # 3 账号各自 5 会话（单账号 batch CPU 上限 5，不超限）；Kaggle SaveKernel 限流
-          # 按账号独立，逐分片推送、已成功/已在跑的跳过，反复重试到 15 个齐或时长耗尽。
-          python3 - <<'PY' > /tmp/push_plan.sh
-          import json
-          m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
-          tok = {'wubarry': '"$KAGGLE_TOKEN"', 'barrywuqq0': '"$KAGGLE_TOKEN_0"', 'barrywuqq1': '"$KAGGLE_TOKEN_1"'}
-          for x in m['shards']:
-              print("export KAGGLE_API_TOKEN=%s" % tok[x['owner']])
-              print('python3 -m kaggle kernels push -p "%s" -t 41400' % x['dir'])
-              print('sleep 12')
-          PY
-          # 逐分片按 manifest 顺序推送，每个分片先看状态再决定是否推
+          # 按账号独立。已成功/已在跑的跳过；账号级「too new」或「权限不足」快速跳过该账号，
+          # 不阻塞其余账号、不空转到超时；未落地分片留给下一轮 sweep guard 补推。
           python3 - <<'PY'
-          import json, os, subprocess, sys, time
+          import json, os, re, subprocess, sys, time
           m = json.load(open('kaggle_fleet/p8_${{ inputs.grp }}_manifest.json'))
           tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
           ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
-          end = time.time() + 3900
+          ACCOUNT_BLOCK = ('account is too new', 'too new to run', 'account is not verified',
+                           'email verification', 'permission denied', 'not authorized')
+          end = time.time() + 1500
           done = set()
-          while len(done) < 15 and time.time() < end:
-              for x in m['shards']:
-                  i = x['shard']
-                  if i in done:
+          bad_accounts = set()
+          by_owner = {}
+          for x in m['shards']:
+              by_owner.setdefault(x['owner'], []).append(x)
+          for rnd in range(6):
+              if len(done) == 15 or time.time() > end:
+                  break
+              for owner, shards in by_owner.items():
+                  if owner in bad_accounts:
                       continue
                   env = os.environ.copy()
-                  env['KAGGLE_API_TOKEN'] = os.environ[tok[x['owner']]]
-                  slug = x['slug']
-                  try:
-                      r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', slug],
-                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                         env=env, timeout=90)
-                      out = r.stdout.decode('utf-8', 'replace')
-                      import re
-                      mm = re.search(r'KernelWorkerStatus\.(\w+)', out)
-                      st = mm.group(1) if mm else ''
-                      if st in ALIVE:
-                          print('s%-2d (%s) already %s, skip' % (i, x['owner'], st), flush=True)
-                          done.add(i)
+                  env['KAGGLE_API_TOKEN'] = os.environ[tok[owner]]
+                  for x in shards:
+                      i = x['shard']
+                      if i in done:
                           continue
-                  except Exception as e:
-                      print('s%-2d status probe err %r' % (i, repr(e)[:80]), flush=True)
-                  r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'push',
-                                      '-p', x['dir'], '-t', '41400'],
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     env=env, timeout=300)
-                  out = r.stdout.decode('utf-8', 'replace')
-                  if r.returncode == 0:
-                      print('s%-2d (%s) pushed -> %s' % (i, x['owner'], slug), flush=True)
-                      done.add(i)
-                  else:
-                      print('s%-2d (%s) push failed (429/limit), retry later: %s'
-                            % (i, x['owner'], out.strip()[-140:]), flush=True)
-                  time.sleep(10)
+                      slug = x['slug']
+                      try:
+                          r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', slug],
+                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                             env=env, timeout=60)
+                          out = r.stdout.decode('utf-8', 'replace')
+                          mm = re.search(r'KernelWorkerStatus\.(\w+)', out)
+                          st = mm.group(1) if mm else ''
+                          if st in ALIVE:
+                              print('s%-2d (%s) already %s, skip' % (i, owner, st), flush=True)
+                              done.add(i)
+                              continue
+                      except Exception as e:
+                          print('s%-2d status probe err %r' % (i, repr(e)[:80]), flush=True)
+                      r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'push',
+                                          '-p', x['dir'], '-t', '41400'],
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                         env=env, timeout=180)
+                      out = r.stdout.decode('utf-8', 'replace')
+                      low = out.lower()
+                      if r.returncode == 0:
+                          print('s%-2d (%s) pushed -> %s' % (i, owner, slug), flush=True)
+                          done.add(i)
+                          time.sleep(8)
+                      elif any(b in low for b in ACCOUNT_BLOCK):
+                          print('ACCOUNT %s blocked (too new/unverified): %s -> skip whole account this run'
+                                % (owner, out.strip()[-160:]), flush=True)
+                          bad_accounts.add(owner)
+                          break
+                      else:
+                          print('s%-2d (%s) push failed (429/limit), retry next round: %s'
+                                % (i, owner, out.strip()[-140:]), flush=True)
+                          time.sleep(8)
               if len(done) < 15:
-                  time.sleep(45)
-          print('pushed: %d/15' % len(done), flush=True)
-          assert len(done) == 15, 'only %d/15 workers pushed' % len(done)
+                  time.sleep(25)
+          print('pushed: %d/15  blocked_accounts=%s' % (len(done), sorted(bad_accounts)), flush=True)
+          assert len(done) >= 5, 'no usable account (pushed only %d/15)' % len(done)
           PY
-
       - name: Commit launched marker (only once per grp)
         if: ${{ inputs.action == 'start' }}
         run: |
