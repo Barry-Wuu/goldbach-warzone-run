@@ -138,6 +138,22 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base):
                     "P2M_DEF_IMPORT_FW='RSFrame_lib', P2M_RUN5='1'" % links)
     c4 = c4.replace("P2M_BLOCK_INDEX='block_index_grp05.json'",
                     "P2M_BLOCK_INDEX='%s'" % index)
+    # 父节点一旦 Proved（本 grp 收官），worker 自停，释放 Kaggle 的 5 个 batch CPU 会话名额。
+    # 2026-12-23 实测：grp01 的 worker 收官后仍 RUNNING 11h，把名额占满，下一个 grp 的 push 被拒。
+    parent_tid = ''
+    try:
+        _parents = json.load(open(os.path.join(WD, 'part8_grp_parents.json')))
+        parent_tid = _parents.get(grp, {}).get('tid', '')
+    except Exception:
+        parent_tid = ''
+    _pl = ("keys = [k for k in _all_keys if (sum(ord(c) for c in k) % KAGGLE_NSHARD) == KAGGLE_SHARD]")
+    c4 = c4.replace(
+        _pl,
+        _pl + "\n" + "PARENT_TID = " + repr(parent_tid))
+    c4 = c4.replace(
+        "def scan_loop():\n    while not _stop.is_set():\n        if time.time() - _t0 > TIME_BUDGET:\n            _stop.set()\n            return\n",
+        "def scan_loop():\n    while not _stop.is_set():\n        if time.time() - _t0 > TIME_BUDGET:\n            _stop.set()\n            return\n"
+        "        if PARENT_TID:\n            try:\n                import p2m_ci_api as A\n                if A.g('/theorems/' + PARENT_TID).get('status') == 'Proved':\n                    log('parent proved -> stop worker to release Kaggle session')\n                    _stop.set()\n                    return\n            except Exception:\n                pass\n")
     cells[4]['source'] = c4.splitlines(keepends=True)
 
     os.makedirs(out_dir, exist_ok=True)

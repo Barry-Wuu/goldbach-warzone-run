@@ -249,6 +249,21 @@ def main():
             ok = gh_dispatch('bootstrap-part8.yml', {'grp': nxt})
             log('%s 未 bootstrap -> dispatch bootstrap-part8，ok=%s' % (nxt, ok))
 
+    # 已收官的 grp 必须先释放它的 Kaggle worker：否则 5 个 batch CPU 会话名额被占满，
+    # 下一个 grp 的 push 会被 429 "Maximum batch CPU session count of 5 reached" 拒掉。
+    # （2026-12-23 实测：grp01 的 5 个 worker 收官后仍 RUNNING 11 小时，grp02/grp03 推不上去）
+    if not a.dry_run:
+        for _ in range(40):
+            if not wf_has_active_run('kaggle-p8-fleet.yml'):
+                break
+            time.sleep(15)
+        ok_s = gh_dispatch('kaggle-p8-fleet.yml', {'grp': grp, 'action': 'stop'})
+        log('%s dispatch kaggle-p8-fleet stop（释放 20 核名额），ok=%s' % (grp, ok_s))
+        for _ in range(40):
+            time.sleep(15)
+            if not wf_has_active_run('kaggle-p8-fleet.yml'):
+                break
+
     # Kaggle 20 核线（5 会话 × 4 核）：与 GH 线合为 40 核；每个 grp 只拉起一次
     marker = 'p8_kaggle_%s.json' % nxt
     if not os.path.exists(os.path.join(WD, marker)):
