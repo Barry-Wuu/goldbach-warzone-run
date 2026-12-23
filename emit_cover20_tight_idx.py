@@ -213,7 +213,6 @@ out += [
     '    (h : blockOK b peOff Me fuel d = true) :',
     '    ∀ n, %s ≤ n → n < %s → n %% 2 = 0 → RSFrame.Cov n := by' % (S('b'), S1('b')),
     '  simp only [blockOK, Bool.and_eq_true] at h',
-    ('  -- omega 只认线性表达式：先把 C 摊平成数值' if MC else ''),
     '  have hI : RSFrame.Inv %s (%s - 8190) 0 := by' % (S('b'), S('b')),
     '    simp only [%s]' % BRIDGE,
     '    exact RSFrame.inv_init _ _ (by omega) (by omega)',

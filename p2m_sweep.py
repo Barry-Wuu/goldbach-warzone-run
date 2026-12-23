@@ -282,7 +282,7 @@ def sketch_missing(links, ids):
 
     跳过规则：
       * link 已证            -> 跳过
-      * chunk 未全部 Proved  -> 跳过（等）
+      * chunk 节点还没建齐    -> 跳过（等节点；**不等叶子证完**）
       * sketch 已 ACCEPTED/SKETCH_ACCEPTED -> 跳过
       * sketch 在飞 PENDING  -> 跳过（不重复投）
     """
@@ -311,10 +311,14 @@ def sketch_missing(links, ids):
         if len(items) < NCHUNK or sum(int(it.get('nb') or CHUNK) for it in items) != NCHUNK * CHUNK:
             done[label] = 'pieces=%d' % len(items)
             continue
+        # 叶子不等：平台的 sketch 可以先投、挂着 PENDING，等叶子证完再自动收口。
+        # 2026-12-23 用户决定：link 的 sketch 一早就跟叶子证明一起交，
+        # 不再等「所有 chunk 都 Proved」——否则最后几个 link 会一直拖住整条链。
         sts = chunk_status(items)
-        if not all(sts.get(it['k']) == 'Proved' for it in items):
-            done[label] = 'waiting_chunks'
-            continue
+        npd = sum(1 for it in items if sts.get(it['k']) == 'Proved')
+        if npd < len(items):
+            log('sketch %s 提前投（叶子 %d/%d 已证，其余交给平台等）'
+                % (label, npd, len(items)))
         b0 = GRPBASE + (s - 1) * LINK_BLOCKS
         sketch = os.path.join(WD, 'p2m_sketch_%s_%s.lean' % (GRP, label))
         L = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
