@@ -15,7 +15,7 @@ on:
         required: true
         default: 'start'
         type: choice
-        options: [start, stop, status]
+        options: [start, stop, status, diag]
 
 concurrency:
   group: kaggle-p8-fleet
@@ -108,6 +108,32 @@ jobs:
             git add "$f"
             git diff --staged --quiet || (git commit -m "chore(kaggle-p8): launch 20-core fleet for ${{ inputs.grp }}" && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
           fi
+
+      - name: Diagnose worker failures (kernel logs + raw API)
+        if: ${{ inputs.action == 'diag' }}
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+        run: |
+          mkdir -p /tmp/kdiag
+          for i in 0 1 2 3 4; do
+            slug="wubarry/p8-${{ inputs.grp }}-cert-worker-s${i}o5"
+            echo "===== ${slug} ====="
+            python3 -m kaggle kernels status "${slug}" 2>&1 || true
+            python3 -m kaggle kernels output -p "/tmp/kdiag/s${i}" "${slug}" 2>&1 | tail -5 || true
+            ls -la "/tmp/kdiag/s${i}" 2>/dev/null | head -20 || true
+            for f in /tmp/kdiag/s${i}/*.txt /tmp/kdiag/s${i}/*.log; do
+              if [ -f "${f}" ]; then echo "--- ${f} (tail 80) ---"; tail -80 "${f}"; fi
+            done
+          done
+          echo "===== raw API GetKernel ====="
+          for i in 0 1 2 3 4; do
+            slug="p8-${{ inputs.grp }}-cert-worker-s${i}o5"
+            echo "--- ${slug} ---"
+            curl -s -X POST "https://www.kaggle.com/api/i/kernels.KernelsService/GetKernel" \
+              -H "Authorization: Bearer ${KAGGLE_TOKEN}" -H 'Content-Type: application/json' \
+              -d "{\"kernelSlug\":\"${slug}\",\"ownerSlug\":\"wubarry\"}" | head -c 1500
+            echo
+          done
 
       - name: Status
         if: ${{ inputs.action == 'status' }}
