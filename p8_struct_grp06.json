@@ -1,0 +1,8 @@
+{
+ "grp": "grp06",
+ "nlink": 80,
+ "nchunk": 25,
+ "link_blocks": 500,
+ "chunk": 20,
+ "source": "platform:link s01 [57200000,57200500)"
+}
