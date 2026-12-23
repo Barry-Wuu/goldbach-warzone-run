@@ -173,6 +173,8 @@ def start_next_part(cur_state_path, cur_state, cur_part, dry=False):
               'active': nxt, 'done': done,
               'updated': time.strftime('%Y-%m-%d %H:%M:%S')}
     files = [QUEUE_FILE]
+    if cur_state_path:
+        files.append(cur_state_path)
     if nxt:
         files.append(nsp)
     if not dry:
