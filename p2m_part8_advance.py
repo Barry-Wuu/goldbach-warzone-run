@@ -104,14 +104,15 @@ def commit_push(paths, msg, dry=False):
              '-c', 'user.email=bot@prove2me.local', 'commit', '-m', msg])
     if r.returncode != 0:
         log('commit failed:', (r.stderr or r.stdout)[:200])
-    for i in range(5):
+    for i in range(12):
         run(['git', '-C', WD, 'pull', '--rebase', '--autostash'])
         r = run(['git', '-C', WD, 'push', 'origin', 'main'])
         if r.returncode == 0:
             log('pushed:', msg)
             return True
         log('push attempt %d failed: %s' % (i + 1, (r.stderr or r.stdout)[:160]))
-        time.sleep(15)
+        # 并发写 main 时固定 15s 退避正好踩在同一节拍上；改成抖动退避 + 多次重试
+        time.sleep(2 + (i * 5) % 9)
     return False
 
 
@@ -226,6 +227,14 @@ def main():
 
     if not commit_push(to_push, 'chore(part8): advance %s -> %s' % (grp, nxt), a.dry_run):
         log('commit_push 失败，放弃 dispatch（下轮会重试）')
+        # 父节点已 Proved 后 sweep 链会自然停止（rechain 判定收官不续跑），
+        # 没人会来重试 advance —— 补 dispatch 自己的 sweep 让 advance 再跑一轮。
+        wf_self = os.environ.get('P2M_WORKFLOW', '').strip() or ('sweep-%s-p8.yml' % grp)
+        try:
+            ok_retry = gh_dispatch(wf_self, {'max_chunks': '96'})
+            log('commit_push 失败 → 补 dispatch %s 下轮重试，ok=%s' % (wf_self, ok_retry))
+        except Exception as e:
+            log('补 dispatch 失败 %r' % (e,))
         return 1
 
     if a.dry_run:
