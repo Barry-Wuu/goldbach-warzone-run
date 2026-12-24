@@ -296,6 +296,38 @@ def existing_chunk_nodes():
     return out
 
 
+def find_range_node(k):
+    """按**区间标题**检索平台，找同区间已存在的 chunk 节点（返回全名或 None）。
+
+    为什么需要它（2026-12-24 实测 part_9 grp20）：
+      别人（或更早的会话）在同一 grp 建的 chunk 节点既不在我们的父树分解里，
+      本地区块索引也可能还没刷新到 —— existing_chunk_nodes() 看不到它们。
+      于是我们的 bootstrap 认为「这个区间没有节点」→ 建 plain；而 plain 名已被
+      占（对方用的是同一个名字）→ 退回建 b 变体 → 同一区间两份节点，
+      接着还会把已经证过的区间再证一遍（纯浪费核验额度）。
+    """
+    try:
+        import p2m_block_search as BS
+        b0 = chunk_b0(k)
+        nodes = BS.search_block(b0, CHUNK)
+    except Exception as e:
+        log('k%d 区间检索失败（忽略）: %r' % (k, repr(e)[:80]))
+        return None
+    if not nodes:
+        return None
+    ns = PREFIX.split('.', 1)
+    full_ns = ns[0] if len(ns) > 1 else ''
+    short_pfx = ns[-1]
+    for tid, name, st, lo, hi in nodes:
+        nm = name if name.startswith(PREFIX) else ((full_ns + '.' + name) if full_ns else name)
+        if not nm.startswith(PREFIX):
+            continue
+        if not nm.split('.', 1)[-1].startswith(short_pfx):
+            continue
+        return nm
+    return None
+
+
 def collect_tids(names, workers=12):
     out = {}
     def q(n):
@@ -433,6 +465,22 @@ def main():
                             made.append(chunk_name(k))
                 retry = [k for k in need if chunk_name(k) in names]
                 if retry:
+                    # plain 名被占 —— 先按区间检索平台：很可能**同一区间**已经有人
+                    # 建好节点（对方或更早会话建的）。检到就复用，绝不再建 b 副本
+                    # （part_9 grp20 实测：07:24 因为看不到对方 05:03 建好的 plain
+                    #  k1975，又建了 b1975 并重复证了一遍）。
+                    rest = []
+                    for k in retry:
+                        nm = find_range_node(k)
+                        if nm:
+                            made.append(nm)
+                            reused[k] = nm
+                            log('k%d：plain 名被占，但同区间已有节点 %s -> 复用（不建 b 副本）'
+                                % (k, nm.split('.')[-1]))
+                        else:
+                            rest.append(k)
+                    retry = rest
+                if retry:
                     # plain 名被占，但区间上没有可用节点（别人用同名建了别的区间）——
                     # 换后缀名重建，区间不重叠。
                     probs2 = [chunk_prob(k, 'b') for k in retry]
@@ -469,7 +517,14 @@ def main():
     # 先按名字找回 chunk 的后缀（plain 还是 b）；复用到自定义名字的也要登记
     for k in range(1, TOTAL_CHUNK + 1):
         if k in reused:
-            chunk_ids['%04d' % k] = reused[k]
+            # 复用来的节点可能带 b 后缀（甚至别人的命名）：按**它自己的名字**登记，
+            # 免得 plan 里 key 与节点名对不上（dispatch 靠 key 算 b0）。
+            _nm = reused[k]
+            _m2 = re.search(r'_k(\d+)(b?)$', _nm.split('.')[-1])
+            if _m2:
+                chunk_ids['%04d%s' % (int(_m2.group(1)), _m2.group(2))] = _nm
+            else:
+                chunk_ids['%04d' % k] = _nm
             continue
         for suf in ('', 'b'):
             nm = chunk_name(k, suf)
