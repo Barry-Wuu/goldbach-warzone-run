@@ -222,7 +222,7 @@ def sketch_imports(content):
     return out
 
 
-def retire_abandoned(old_sid, keep_imports, tid, cap=80):
+def retire_abandoned(old_sid, keep_imports, tid, cap=30):
     """撤旧 sketch 之后，把「旧 import 清单里有、新清单不用」的节点退役。
 
     这些就是同一区间的重复副本（例如 b 变体）——留着它们，分解树里就一直
@@ -231,6 +231,9 @@ def retire_abandoned(old_sid, keep_imports, tid, cap=80):
 
     退役用的是平台官方的可逆弃用（PATCH /theorems/<tid> deprecated=true），
     节点的证明状态不变；需要时可以再 PATCH 回来。
+
+    cap 是每轮每条 link 的上限：sweep 步骤有 30 分钟硬超时，
+    一轮退役上百个节点会把派工挤掉（剩下的下轮继续，不影响推进）。
     """
     content = fetch_solution(old_sid)
     gone = sketch_imports(content) - set(keep_imports or ())
