@@ -110,6 +110,20 @@ def chunk_statuses(links, ids):
     return st
 
 
+# 平台侧的**瞬时**失败：不是证明本身的问题，重投同一个内容通常就过了。
+# 2026-12-23 实测过两类：
+#   'Could not enqueue the submission: could not store the proof file: <none>. Retry unchanged.'
+#   'Submission rejected by the soundness guard: could not lex the submitted code:
+#    Token scanner timed out after 30.0s'  （900 KB 证明体，平台端词法扫描超时）
+# 这类失败**不能**计入放弃阈值，否则一个本来没问题的 chunk 会被 CI 永久放弃。
+TRANSIENT_MARKS = (
+    'could not enqueue', 'could not store the proof file',
+    'token scanner timed out', 'retry unchanged',
+    'rate limit', 'too many requests', 'service unavailable',
+    'temporarily unavailable', 'internal server error',
+)
+
+
 def is_transient(msg):
     m = (msg or '').lower()
     return any(x.lower() in m for x in TRANSIENT_MARKS)
