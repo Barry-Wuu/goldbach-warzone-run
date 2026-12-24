@@ -12,7 +12,7 @@ import argparse, json, os, re, sys, time
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
-from p2m_ci_api import g
+from p2m_ci_api import g, active_entry
 
 IDS = os.path.join(WD, os.environ.get('P2M_IDS_FILE', 'all_grp17_ids.json'))
 PLAN = os.path.join(WD, os.environ.get('P2M_PLAN_FILE', 'chunk_plan_grp17.json'))
@@ -64,39 +64,50 @@ def chunk_statuses(links, ids):
     分解树是比 publish-jobs 稳得多的来源：publish-jobs 只保留最近若干条，
     一次建 400 个节点就会把旧的挤出窗口；而分解树永远给出当前的全部子节点。
     这里顺带把 theorem_id 回填进 ids，让 ids 文件能从空自愈。
+
+    **以树为准（2026-12-24 用户要求「有无 b 节点优先吸收或证明」的落地方式）：**
+    link 的义务 = 平台分解树上挂着的子节点。平台文档：「父节点在被 import 的子节点
+    全部 Proved 后自动 Proved」——所以树上挂几个就得证几个，少证一个 link 收不了口。
+
+    因此派工只认树上的节点：
+      * 树上同时挂着 plain 和 b 两个变体（换 sketch 的过渡窗口）——两个都要证；
+      * 树上是 b、而登记表里还留着同区间的 plain ——把 plain 从登记表里删掉，
+        否则会重复派工（同一区间证两遍，白吃核验额度）。
+
+    「优先无 b」不在这里做，而是在 **sketch 的 import 清单**里做
+    （见 p2m_sweep.prefer_plain_chunks）：换掉 sketch 之后，平台树上的
+    子节点自然就变成 plain 节点，这边跟着树走即可。
     """
     st = {}
     for label, tid in sorted(links.items()):
         try:
-            r = g('/theorems/%s/decompositions' % tid)
+            _sid, kids = active_entry(tid)
         except Exception:
             continue
-        kids = []
-        for d in r.get('decompositions') or []:
-            kk = [c for c in (d.get('children') or []) if c.get('theorem_name')]
-            if len(kk) > len(kids):
-                kids = kk
+        # 按 chunk 序号归组：同一区间的多个变体（plain / b）都算树上的义务
+        byn = {}
         for x in kids:
             nm = x.get('theorem_name') or ''
             m = re.search(r'_k(\d+[a-z]?)$', nm)
-            if m and x.get('theorem_id'):
-                st[m.group(1)] = x.get('status')
-                ids[m.group(1)] = x['theorem_id']
+            if not m:
+                continue
+            key = m.group(1)
+            dig = key.rstrip('b')
+            if not dig.isdigit():
+                continue
+            n = int(dig)
+            if not x.get('theorem_id'):
+                continue
+            byn.setdefault(n, {})[key] = x
+        for n, variants in byn.items():
+            for key, x in variants.items():
+                st[key] = x.get('status')
+                ids[key] = x.get('theorem_id')
+            # 同区间的其它变体不在树上 -> 从登记表里去掉（否则会重复派工）
+            for cand in ('%04d' % n, '%04db' % n, str(n), str(n) + 'b'):
+                if cand not in variants:
+                    ids.pop(cand, None)
     return st
-
-
-# 平台侧的**瞬时**失败：不是证明本身的问题，重投同一个内容通常就过了。
-# 2026-12-23 实测过两类：
-#   'Could not enqueue the submission: could not store the proof file: <none>. Retry unchanged.'
-#   'Submission rejected by the soundness guard: could not lex the submitted code:
-#    Token scanner timed out after 30.0s'  （900 KB 证明体，平台端词法扫描超时）
-# 这类失败**不能**计入放弃阈值，否则一个本来没问题的 chunk 会被 CI 永久放弃。
-TRANSIENT_MARKS = (
-    'could not enqueue', 'could not store the proof file',
-    'token scanner timed out', 'retry unchanged',
-    'rate limit', 'too many requests', 'service unavailable',
-    'temporarily unavailable', 'internal server error',
-)
 
 
 def is_transient(msg):
@@ -310,6 +321,17 @@ def main():
         cur = json.load(open(PLAN)) if os.path.exists(PLAN) else {}
     except Exception:
         cur = {}
+    # 登记表里已淘汰的变体（换了 sketch 之后 b 副本不再上树）要从 plan 里清掉，
+    # 否则 plan 里会同时留着 plain 和 b 两个 key，pipeline 取到哪个全靠运气。
+    _dead = []
+    for _pk in list(cur):
+        _m = re.match(r'^%s_k(\d+[a-z]?)$' % re.escape(GRP), _pk)
+        if _m and _m.group(1) not in ids:
+            _dead.append(_pk)
+    for _pk in _dead:
+        cur.pop(_pk, None)
+    if _dead:
+        log('plan 清理：移除 %d 个已不在登记表里的旧 key' % len(_dead))
     for k, tid in ids.items():
         try:
             n = int(k.rstrip('b'))

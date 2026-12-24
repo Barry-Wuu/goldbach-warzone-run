@@ -14,7 +14,7 @@ import argparse, json, os, re, sys, time, urllib.request, urllib.error
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
-from p2m_ci_api import g, post, token
+from p2m_ci_api import g, post, patch, token, active_children, active_entry
 
 REPO = 'Barry-Wuu/goldbach-warzone-run'
 IDS = os.path.join(WD, os.environ.get('P2M_IDS_FILE', 'all_grp17_ids.json'))
@@ -149,6 +149,129 @@ def prefix():
     return 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
 
 
+_BLOCK_IDX = {}
+
+
+def _block_index():
+    """区块索引（本地缓存；sweep 每轮增量刷新后落盘）。"""
+    global _BLOCK_IDX
+    if not _BLOCK_IDX:
+        try:
+            import p2m_block_search as BS
+            _BLOCK_IDX = BS.load(os.environ.get('P2M_BLOCK_INDEX', 'block_index.json')) or {}
+        except Exception as e:
+            log('block index load failed: %r' % (repr(e)[:100],))
+            _BLOCK_IDX = {}
+    return _BLOCK_IDX
+
+
+def prefer_plain_chunks(items):
+    """同一区间的平行节点里挑该用的那个。
+
+    规则（2026-12-24 用户要求：有无 b 节点优先吸收或证明）：
+      * 区间上已有 Proved 的平行节点 -> 用它（吸收，不必再证一遍）；
+      * 否则优先用**无后缀**的节点（k0788 而不是 k0788b）——已经有的节点不用重建；
+      * 都没有就沿用原来挂着的节点。
+    """
+    try:
+        import p2m_block_search as BS
+    except Exception:
+        return items
+    idx = _block_index()
+    if not idx:
+        return items
+    out = []
+    for it in items:
+        b0 = it.get('b0')
+        if b0 is None:
+            out.append(it)
+            continue
+        pick = BS.preferred_node(idx, int(b0), int(it.get('nb') or CHUNK))
+        if pick and pick.get('name'):
+            nm = BS.swap_variant(it.get('name'), pick['name'])
+            if nm != it.get('name'):
+                it = dict(it)
+                it['name'] = nm
+                it['tid'] = pick.get('tid') or it.get('tid')
+                if pick.get('status'):
+                    it['status'] = pick['status']
+        out.append(it)
+    return out
+
+
+def desired_imports(items):
+    """sketch 应该 import 的模块集合（Thm_ 后缀形式，与内容里的 import 行可比）。"""
+    out = set()
+    for it in items:
+        use = it.get('proved_by') or it.get('name')
+        if not use:
+            continue
+        if '.' not in use:
+            use = 'Richstein2001.' + use
+        out.add(use.replace('.', '_'))
+    return out
+
+
+def sketch_imports(content):
+    """sketch 内容里 import 的模块集合。"""
+    out = set()
+    for line in (content or '').splitlines():
+        line = line.strip()
+        if line.startswith('import Theorems.Thm_'):
+            out.add(line[len('import Theorems.Thm_'):])
+    return out
+
+
+def retire_abandoned(old_sid, keep_imports, tid, cap=80):
+    """撤旧 sketch 之后，把「旧 import 清单里有、新清单不用」的节点退役。
+
+    这些就是同一区间的重复副本（例如 b 变体）——留着它们，分解树里就一直
+    挂着两套 children，link 的义务口径变糊（平台按「被 import 的子节点全部
+    Proved」收口，撤旧只是把旧那套从义务里摘掉，节点本身还在）。
+
+    退役用的是平台官方的可逆弃用（PATCH /theorems/<tid> deprecated=true），
+    节点的证明状态不变；需要时可以再 PATCH 回来。
+    """
+    content = fetch_solution(old_sid)
+    gone = sketch_imports(content) - set(keep_imports or ())
+    if not gone:
+        return 0
+    name2tid = {}
+    try:
+        dec = (g('/theorems/%s/decompositions' % tid) or {}).get('decompositions') or []
+    except Exception:
+        dec = []
+    for e in dec:
+        for c in e.get('children') or []:
+            nm = c.get('theorem_name')
+            if nm and c.get('theorem_id'):
+                name2tid[nm.replace('.', '_')] = c['theorem_id']
+    n = 0
+    for gi in sorted(gone):
+        if n >= cap:
+            break
+        tv = name2tid.get(gi)
+        if not tv:
+            continue
+        try:
+            patch('/theorems/%s' % tv, {'deprecated': True})
+            n += 1
+        except Exception as e:
+            log('retire %s 失败 %r' % (gi[-24:], repr(e)[:80]))
+    return n
+
+
+def fetch_solution(sid):
+    """取某次提交的内容（用于比较 import 清单）。"""
+    if not sid:
+        return ''
+    try:
+        d = g('/submissions/%s/solution' % sid)
+    except Exception:
+        return ''
+    return (d or {}).get('content') or ''
+
+
 def expected_chunks(label, tid, ids):
     """link 的 25 个 chunk。
 
@@ -161,7 +284,7 @@ def expected_chunks(label, tid, ids):
     s = int(re.sub(r'[^0-9]', '', label))
     first = 1 + (s - 1) * NCHUNK
     out = []
-    for c in link_children(tid):
+    for c in active_children(tid):
         nm = c.get('theorem_name') or ''
         m = re.search(r'_k(\d+[a-z]?)$', nm)
         if m:
@@ -180,7 +303,8 @@ def expected_chunks(label, tid, ids):
                                 'status': None, 'tid': ids.get(cand),
                                 'b0': GRPBASE + (k - 1) * CHUNK})
                     break
-    return out
+    # 同区间的平行节点：优先用「无 b」的那个（已证就吸收，没证就证它）。
+    return prefer_plain_chunks(out)
 
 
 def split_registry():
@@ -374,12 +498,11 @@ def sketch_missing(links, ids):
             subs = g('/theorems/%s/submissions?limit=20' % tid).get('submissions', []) or []
         except Exception:
             continue
-        if any(x.get('status') in ('SKETCH_ACCEPTED', 'ACCEPTED') for x in subs):
-            done[label] = 'accepted'
-            continue
-        if any(x.get('status') == 'PENDING' for x in subs):
-            done[label] = 'pending'
-            continue
+        acc_all = [x for x in subs if x.get('status') in ('SKETCH_ACCEPTED', 'ACCEPTED')]
+        # 已撤旧的 sketch 不再是「生效的那份」——它不再是义务，也不该再参与
+        # 「要不要换 sketch」的判断，否则换过一次之后永远换不动第二次。
+        acc = [x for x in acc_all if not x.get('deprecated_at')]
+        pend = [x for x in subs if x.get('status') == 'PENDING']
         items = expand_split(expected_chunks(label, tid, ids))
         b0 = GRPBASE + (s - 1) * LINK_BLOCKS
         span = NCHUNK * CHUNK
@@ -412,6 +535,65 @@ def sketch_missing(links, ids):
         # 2026-12-23 用户决定：link 的 sketch 一早就跟叶子证明一起交，
         # 不再等「所有 chunk 都 Proved」——否则最后几个 link 会一直拖住整条链。
         sts = chunk_status(items)
+        # 收口体检：生效 entry 的孩子都证完了，link 却还是 Open ——
+        # 说明分解树里还挂着别的义务（多半是旧 sketch 的 children 没撤干净）。
+        if items and all(sts.get(it['k']) == 'Proved' for it in items):
+            log('sketch %s：孩子全证完但 link 仍 Open —— 检查分解树是否还挂着旧 sketch 的 children'
+                % label)
+        # ---- import 清单比对（优先「无 b 节点」之后清单会变）----
+        # 同一区间的平行节点换了以后，这个 link 想 import 的节点也就换了；已接受的
+        # 老 sketch 必须换成新的，否则分解树里两套 children 并存，link 永远收不了口。
+        # 换法：先投新的，等新的被接受后下一轮再撤老的 —— 中间不留「老的新都没生效」的窗口。
+        want = desired_imports(items)
+        if acc:
+            cur = None
+            unknown = False
+            for x in acc:
+                content = fetch_solution(x.get('id'))
+                if not content:
+                    # 取不到原内容 -> 没法判断清单是否一致，此时**不能**当成「清单过时」
+                    # （否则会误投一份新 sketch，平台上两套 children 并存，link 卡死）。
+                    unknown = True
+                    continue
+                if sketch_imports(content) == want:
+                    cur = x
+                    break
+            if cur is not None:
+                for x in acc_all:
+                    if x.get('id') == cur.get('id'):
+                        continue
+                    try:
+                        if not x.get('deprecated_at'):
+                            patch('/submissions/%s' % x.get('id'), {'deprecated': True})
+                            log('sketch %s：撤掉过期的旧 sketch %s' % (label, x.get('id')))
+                        # 被弃用的重复副本（同一区间的 b 变体）一并退役，
+                        # 否则分解树里一直挂着两套 children。
+                        nret = retire_abandoned(x.get('id'), want, tid)
+                        if nret:
+                            log('sketch %s：退役 %d 个被弃用的重复副本节点' % (label, nret))
+                    except Exception as e:
+                        log('sketch %s 撤旧失败 %r' % (label, repr(e)[:100]))
+                done[label] = 'accepted'
+                continue
+            if unknown:
+                done[label] = 'unknown'
+                log('sketch %s：读不到已接受 sketch 的原内容，本轮不动（等下一轮重试）' % label)
+                continue
+            if pend:
+                done[label] = 'pending'
+                continue
+            if len(acc) >= 2:
+                # 已有两份以上已接受的 sketch、没有一份是目标清单 -> 不再投：
+                # 否则每轮都会投一份新的，永远收敛不了（平台归一化等原因）。
+                done[label] = 'stale'
+                log('sketch %s：已有 %d 份已接受 sketch 且都不是目标清单，停止换（需人工看）'
+                    % (label, len(acc)))
+                continue
+            log('sketch %s：import 清单已过时（优先无 b 节点），换新 sketch' % label)
+        elif pend:
+            # 没有已接受的 sketch，但有一份还在 PENDING：等它落地，别再投一份。
+            done[label] = 'pending'
+            continue
         npd = sum(1 for it in items if sts.get(it['k']) == 'Proved')
         if npd < len(items):
             log('sketch %s 提前投（叶子 %d/%d 已证，其余交给平台等）'

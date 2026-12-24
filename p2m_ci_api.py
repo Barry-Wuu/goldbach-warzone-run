@@ -64,6 +64,48 @@ def g(path, _retry=True):
     return {'__err': 'retry'}
 
 
+def patch(path, data):
+    """PATCH 一个资源（目前用于 /submissions/<id> 置 deprecated）。"""
+    body = json.dumps(data, ensure_ascii=False).encode('utf-8')
+    h = {'User-Agent': 'x', 'Authorization': 'Bearer ' + token(),
+         'Content-Type': 'application/json'}
+    r = urllib.request.urlopen(urllib.request.Request(
+        BASE + path, headers=h, data=body, method='PATCH'), timeout=120)
+    return json.loads(r.read().decode('utf-8', 'replace'))
+
+
+def active_entry(tid):
+    """分解树里当前**生效**的那份 sketch entry。返回 (submission_id, children)。
+
+    分解树里可能并存多份已接受 sketch 的 children：
+      * 未 deprecated 的那份才是这个 link 现在的义务；
+      * 已撤旧（deprecated）的那份，children 仍会显示在树里，但不再算义务。
+    多份都未 deprecated 时（换 sketch 的过渡窗口）取最新提交的那份。
+    """
+    try:
+        r = g('/theorems/%s/decompositions' % tid)
+    except Exception:
+        return None, []
+    best = None
+    for e in (r.get('decompositions') or []):
+        if e.get('deprecated_at'):
+            continue
+        kids = [c for c in (e.get('children') or []) if c.get('theorem_name')]
+        if not kids:
+            continue
+        key = (str(e.get('created_at') or ''), len(kids))
+        if best is None or key > best[0]:
+            best = (key, e.get('submission_id'), kids)
+    if best is None:
+        return None, []
+    return best[1], best[2]
+
+
+def active_children(tid):
+    """当前生效的那份 sketch 的 chunk 子节点。"""
+    return active_entry(tid)[1]
+
+
 def post(path, data):
     body = json.dumps(data, ensure_ascii=False).encode('utf-8')
     h = {'User-Agent': 'x', 'Authorization': 'Bearer ' + token(),

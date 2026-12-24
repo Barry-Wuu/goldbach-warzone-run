@@ -1064,3 +1064,49 @@ grp04 收官后接着开 grp05：父节点
 
 拆块登记写在 `split_chunks_grp05.json`（`{"14": {...}, "82": {...}}`），
 plan 里对应的 key 统一零填充：`grp05_k0014b_h1` / `grp05_k0082b_h1`（两边一致，别再混用）。
+
+## 同一区间的平行节点：优先用「无 b 节点」的那个（2026-12-24）
+
+用户要求：**同一区间既有 `k0788` 又有 `k0788b` 时，优先吸收或证明没有 b 后缀的那个**
+（已经存在的节点不用再建一份）。
+
+### 取点规则（唯一真源：`p2m_block_search.preferred_node`）
+
+对区间 `[b0, b0+nb)`：
+
+1. 区间上**已有 Proved 的平行节点** → 用它（吸收，不必再证一遍）；
+2. 否则优先用**无后缀**的节点（`k0788` 而不是 `k0788b`）；
+3. 都没有 → 沿用原来挂着的节点。
+
+`p2m_block_search.preferred_node` / `p2m_sweep.prefer_plain_chunks` /
+`p2m_sweep.desired_imports` 三处必须同口径，否则会出现「dispatch 证 A、sketch import B」，
+link 永远收不了口。
+
+### 为什么规则要落在 sketch 的 import 清单上，而不是派工上
+
+平台文档：link 的义务 = **被 import 的子节点**，全部 Proved 后父节点自动 Proved。
+分解树里挂着的孩子就是这份义务，所以：
+
+* **换 sketch** 才能换掉义务（`p2m_sweep.sketch_missing` 里的 import 清单比对：
+  清单变了就投新 sketch → 等新 sketch 被接受 → 再 `PATCH /submissions/<id>`
+  置 `deprecated` 撤旧）；
+* **派工只认分解树上「当前生效」的那份**（`p2m_ci_api.active_entry`）：
+  entry 上的 `deprecated_at` 为空才算数，撤旧的那份不再算义务。
+
+### 平台侧三个必须记住的实测（2026-12-24 part_6 grp25 s20 试点）
+
+| 现象 | 结论 |
+|---|---|
+| 两份 sketch 都被接受时，分解树里 **并存两套 children**（各 100 个） | 换 sketch 必须「先投新的、被接受后再撤旧的」，不能反序 |
+| `PATCH /submissions/<id> {"deprecated": true}` 之后，**旧 sketch 的 children 仍显示在树里** | 撤旧不会删树；派工必须按 entry 的 `deprecated_at` 过滤，否则会重复派工 |
+| children 自己也带 `deprecated_at` 字段 | 被弃用的重复副本（b 变体）可以 `PATCH /theorems/<tid>` 退役（可逆），让树里只剩一套义务 |
+
+### 换 sketch 的安全次序
+
+1. 投新 sketch（内容只换 import 名单，区间链不变）→ 等 `SKETCH_ACCEPTED`；
+2. 撤旧：`PATCH /submissions/<old_id> {"deprecated": true}`；
+3. 退役被弃用的重复副本：旧 import 清单里有、新清单不再用的节点（同一区间的 b 变体）
+   → `PATCH /theorems/<tid> {"deprecated": true}`（可逆，证明状态不变）。
+
+中途任何一步失败，旧 sketch 仍然生效，link 照常按旧清单推进，不会卡死。
+另加一道体检：link 还是 Open、但生效 entry 的孩子全证完 → 说明树里还挂着别的义务，日志会告警。

@@ -164,12 +164,58 @@ def build(zone, base, count, nb=20, workers=8, cache_name=None):
     return index, {'total': len(los), 'proved': proved}
 
 
-def covered_by_proved(index, b0, nb=20):
-    """区间 [b0, b0+nb) 是否已有 Proved 节点。返回 (bool, 节点名)。"""
+def is_plain_name(name):
+    """无后缀节点名（..._k0788）；b 变体是 ..._k0788b。"""
+    return bool(re.search(r'_k\d+$', name or ''))
+
+
+def preferred_node(index, b0, nb=20):
+    """同一区间的平行节点里挑「该用」的那个。
+
+    规则（2026-12-24 用户要求：有无 b 节点优先吸收或证明）：
+      1) 区间上已有 Proved 的平行节点 -> 用它（吸收，不必再证一遍）；
+      2) 否则优先用**无后缀**的节点（k0788 而不是 k0788b）——已经有的节点不用重建；
+      3) 都没有返回 None（调用方沿用原来挂着的节点）。
+
+    返回索引里的一条 {name, tid, status}。
+    """
     lst = index.get(str(b0)) or []
-    for x in lst:
-        if x.get('status') == 'Proved':
-            return True, x.get('name')
+    if not lst:
+        return None
+    proved = [x for x in lst if x.get('status') == 'Proved']
+    if proved:
+        proved.sort(key=lambda x: (0 if is_plain_name(x.get('name')) else 1,
+                                   x.get('name') or ''))
+        return proved[0]
+    plains = [x for x in lst if is_plain_name(x.get('name'))]
+    if plains:
+        plains.sort(key=lambda x: x.get('name') or '')
+        return plains[0]
+    return None
+
+
+def swap_variant(name, newname):
+    """换节点名但保留命名空间前缀（Richstein2001.）。
+
+    索引里的名字来自检索结果（没有命名空间），平台全名带命名空间；
+    sketch 里 import 用的是去点后的模块名，前缀不一致会 import 到不存在的模块。
+    """
+    name = name or ''
+    newname = newname or ''
+    if newname and '.' not in newname and '.' in name:
+        return name.split('.', 1)[0] + '.' + newname
+    return newname or name
+
+
+def covered_by_proved(index, b0, nb=20):
+    """区间 [b0, b0+nb) 是否已有 Proved 节点。返回 (bool, 节点名)。
+
+    节点名与 preferred_node 的选择保持一致（Proved 里优先无后缀的），
+    否则「吸收谁」和「证谁」会各挑各的。
+    """
+    p = preferred_node(index, b0, nb)
+    if p and p.get('status') == 'Proved':
+        return True, p.get('name')
     return False, None
 
 
