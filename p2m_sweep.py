@@ -304,6 +304,9 @@ def expected_chunks(label, tid, ids):
         if m:
             out.append({'name': nm, 'k': m.group(1), 'status': c.get('status'),
                         'tid': c.get('theorem_id'),
+                        # 记下**树上当前挂着那个节点**的名字与状态：换装判据要拿它
+                        # 和「吸收口径下该用的节点」对比（见 need_plain_upgrade）。
+                        'cur_name': nm, 'cur_status': c.get('status'),
                         'b0': GRPBASE + (int(m.group(1).rstrip('b')) - 1) * CHUNK})
     if len(out) != NCHUNK:
         out = []
@@ -519,14 +522,21 @@ def balanced_lines(items):
     return lines
 
 
-def need_plain_upgrade(cur_imports, want):
-    """当前生效的 sketch 是否**还在用 b 变体**，而目标清单该用无 b 的那个。
+def need_plain_upgrade(cur_imports, want, items=None):
+    """当前生效的 sketch 该不该换成新的 import 清单。
 
-    只有这一种差异才需要换 sketch（2026-12-24 盯出来的漂移问题）：
-      * 目标清单用 plain、当前用 b  -> 要换（用户要求：优先无 b 节点）；
-      * 目标清单用 b、当前用 plain  -> **不用换**：b 刚被证完，want 漂移了；
-        当前这份继续用 plain 一样能把 link 收口，换来换去永远收敛不了
-        （曾因此让 s13/s14 停手，旧 sketch 留在树上变成证不到的义务）。
+    **两种**差异要换（2026-12-24 盯出来的两类漂移）：
+      1) 目标清单用 plain、当前用 b -> 要换（用户要求：优先无 b 节点）；
+      2) 目标清单用 b(Proved)、当前用 plain(Open) -> 要换（**吸收**同区间
+         已被证过的平行节点）。
+         2026-12-24 实测（part_6 grp25 s13/s14）：同一区间的 b 节点先被证完，
+         我们树上挂的 plain 节点从创建起一次都没被提交过 —— 派工的区块守卫
+         看到「区间已有 Proved 节点」就跳过 plain，这个义务永远证不掉，
+         link 永远收不了口（s13 15 个 + s14 93 个节点卡了 27 分钟零派工）。
+         换成 import 已证的 b 节点，link 当轮就能收口。
+
+    **不**换的情况：目标清单用 b、当前用 plain，但 plain 自己已 Proved ——
+    现在这份照样能收口，换来换去永远收敛不了（2026-12-24 的教训）。
     """
     def variants(imps):
         out = {}
@@ -537,9 +547,27 @@ def need_plain_upgrade(cur_imports, want):
         return out
     cv = variants(cur_imports)
     wv = variants(want)
+    # want 侧（吸收口径下该用的那个）的状态 + 当前树上节点的状态
+    wstat, cstat = {}, {}
+    for it in items or ():
+        try:
+            k = str(int(str(it.get('k') or '0').rstrip('b')))
+        except Exception:
+            continue
+        if it.get('status'):
+            wstat[k] = it['status']
+        if it.get('cur_status'):
+            cstat[k] = it['cur_status']
     for k, var in wv.items():
-        if var == '' and cv.get(k) == 'b':
+        cur = cv.get(k)
+        if cur is None or cur == var:
+            continue
+        if var == '' and cur == 'b':
             return True
+        if var == 'b' and cur == '':
+            if wstat.get(k) == 'Proved' and cstat.get(k) != 'Proved':
+                log('k%s：树上挂的是 plain(Open)，但同区间 b 节点已证 -> 吸收 b（否则义务证不掉）' % k)
+                return True
     return False
 
 
@@ -648,7 +676,7 @@ def sketch_missing(links, ids):
                         log('sketch %s：退役 %d 个被弃用的重复副本节点' % (label, nret))
                 except Exception as e:
                     log('sketch %s 退役失败 %r' % (label, repr(e)[:100]))
-            if need_plain_upgrade(kimports, want):
+            if need_plain_upgrade(kimports, want, items):
                 # 当前这份还在用 b 变体、目标清单该用无 b 的那个 -> 换一份新的
                 log('sketch %s：import 清单过时（优先无 b 节点），换新 sketch' % label)
             else:
