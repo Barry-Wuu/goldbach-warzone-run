@@ -154,7 +154,7 @@ jobs:
           git add ${GRP}_all_links_p8.json ${GRP}_open_links_p8.json 2>/dev/null || true
           git add p8_struct_${GRP}.json ${GRP}_link_names_p8.json 2>/dev/null || true
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
-          git commit -m "chore(${GRP}-p8): bootstrap (20 link / 2000 chunk)" || true
+          git commit -m "chore(${GRP}-p8): bootstrap (${P2M_NLINK} link / 2000 chunk)" || true
           for i in 1 2 3 4 5; do
             git pull --rebase --autostash || true
             git push && break
