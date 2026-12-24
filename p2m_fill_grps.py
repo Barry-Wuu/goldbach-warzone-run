@@ -179,9 +179,9 @@ def make_sketch(part_full, part_lo, part_hi, kids):
     L.append('')
     # 注意：Python 里 '%' 的优先级高于 '+'，下面必须整体加括号再格式化，
     # 否则 '%d' 会只作用于最后一个相邻字面量、参数错位（2026-12-21 踩过）。
-    L.append(('/-! Reduction of ' + BT + '%s' + BT + ' (blocks [%d, %d)) to 25 contiguous children; '
+    L.append(('/-! Reduction of ' + BT + '%s' + BT + ' (blocks [%d, %d)) to %d contiguous children; '
               'a balanced case split on b selects the child, whose statement is the '
-              "parent's with only the hlo / hhi bounds changed. -/") % (part_full, part_lo, part_hi))
+              "parent's with only the hlo / hhi bounds changed. -/") % (part_full, part_lo, part_hi, len(order)))
     L.append('')
     L.append('theorem solution (b : Nat) (hb : b < 400000001)')
     L.append('    (hlo : %d <= b) (hhi : b < %d) :' % (part_lo, part_hi))
@@ -209,10 +209,10 @@ def make_sketch(part_full, part_lo, part_hi, kids):
     return chr(10).join(L)
 
 
-def submit_sketch(tid, part_full, part_lo, part_hi, kids, dry=False):
+def submit_sketch(tid, part_full, part_lo, part_hi, kids, dry=False, force=False):
     try:
         import p2m_coop
-        if p2m_coop.sketch_exists(tid):
+        if not force and p2m_coop.sketch_exists(tid):
             log('sketch already exists on %s -> skip' % part_full)
             return 'SKIPPED'
     except Exception as e:
@@ -223,9 +223,9 @@ def submit_sketch(tid, part_full, part_lo, part_hi, kids, dry=False):
     log('sketch written %s (%d chars)' % (path, len(sol)))
     if dry:
         return 'DRY'
-    expl = (('Reduction of ' + BT + '%s' + BT + ' (blocks [%d, %d)) to its 25 contiguous group '
+    expl = (('Reduction of ' + BT + '%s' + BT + ' (blocks [%d, %d)) to its %d contiguous '
              'nodes; a balanced case split on b selects the group covering it, whose statement '
-             "is the parent's with only the hlo / hhi bounds changed.") % (part_full, part_lo, part_hi))
+             "is the parent's with only the hlo / hhi bounds changed.") % (part_full, part_lo, part_hi, len(kids)))
     bnd = '----wb' + uuid.uuid4().hex
     parts = []
     for k, v in [('theorem_id', tid), ('proof_type', 'prove'), ('explanation', expl)]:
