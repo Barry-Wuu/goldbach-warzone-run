@@ -1,6 +1,6 @@
 name: bootstrap-part9
 
-# part_9（58000000-58999999）通用 bootstrap：输入 grp，自动并发建 20 link + 批量建 2000 chunk，
+# part_9（58000000-58999999）通用 bootstrap：输入 grp，自动并发建 8 link + 批量建 2000 chunk，
 # 生成 link_nodes 兜底文件，提交 registry，然后 dispatch 对应 sweep-grpNN-p9.yml。
 # 由 p2m_part_advance.py 在上一 grp 收官时自动触发。
 
@@ -54,7 +54,7 @@ jobs:
       - name: Install deps
         run: pip install numpy requests
 
-      - name: Resolve grp params -> env (默认 20 link，吸收外部同区间 link)
+      - name: Resolve grp params -> env (默认 8 link，吸收外部同区间 link)
         env:
           GRP_IN: ${{ inputs.grp }}
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
@@ -68,8 +68,9 @@ jobs:
           if grp not in parents:
               raise SystemExit('unknown grp: ' + grp)
           base = parents[grp]['base']
-          # 默认 20 link × 100 chunk × 2000 块（用户 2026-12-23：默认设 20 link，
-          # 同时兼容吸收别人已设的 link —— 吸收在 p2m_bootstrap_links_conc.py 里按区间做）。
+          # 默认 8 link × 250 chunk × 5000 块（用户 2026-12-23/24 决定：默认设 8 link；
+          # 8 是平台 300 秒 import 编译上限下的地板，见 LINK_COUNT_BUDGET.md）。
+          # 同时兼容吸收别人已设的 link —— 吸收在 p2m_bootstrap_links_conc.py 里按区间做。
           # 仅当该 grp 已有 struct 文件（此前已按某结构 bootstrap 并在跑，如 grp06 的 80-link）
           # 时沿用之，保证同一 grp 的 prep/sweep/link 结构一致。
           import p2m_p8_struct as S
@@ -78,9 +79,9 @@ jobs:
               nl, nc, lb = int(old['nlink']), int(old['nchunk']), int(old['link_blocks'])
               src = 'existing-file:' + str(old.get('source'))
           else:
-              nl, nc, lb = 20, 100, 2000
-              S.save_struct(grp, nl, nc, lb, 20, source='default20+absorb')
-              src = 'default20+absorb'
+              nl, nc, lb = S.DEFAULT['nlink'], S.DEFAULT['nchunk'], S.DEFAULT['link_blocks']
+              S.save_struct(grp, nl, nc, lb, 20, source='default8+absorb')
+              src = 'default8+absorb'
           print('P2M_NLINK=%d' % nl)
           print('P2M_NCHUNK=%d' % nc)
           print('P2M_LINK_BLOCKS=%d' % lb)
@@ -97,12 +98,12 @@ jobs:
           source "$GITHUB_ENV"
           echo "resolved: $GRP base=$P2M_GRPBASE tid=$P2M_PARENT_TID nlink=$P2M_NLINK nchunk=$P2M_NCHUNK lb=$P2M_LINK_BLOCKS src=$P2M_STRUCT_SOURCE"
 
-      - name: Bootstrap 20 links (concurrent)
+      - name: Bootstrap links (concurrent)
         if: ${{ inputs.stage == 'links' || inputs.stage == 'all' }}
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          echo "=== 并发建 20 link ($GRP, base=$P2M_GRPBASE) ==="
+          echo "=== 并发建 $P2M_NLINK link ($GRP, base=$P2M_GRPBASE) ==="
           python p2m_bootstrap_links_conc.py
 
       - name: Bootstrap 2000 chunks (batched 25/req)
@@ -110,7 +111,7 @@ jobs:
         env:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
-          echo "=== 批量建 2000 chunk ($GRP; 20 link × 100 chunk × 20 块; 幂等) ==="
+          echo "=== 批量建 2000 chunk ($GRP; $P2M_NLINK link × $P2M_NCHUNK chunk × 20 块; 幂等) ==="
           python p2m_grp05_prep.py --stage chunks
 
       - name: Generate link_nodes file for parent proof

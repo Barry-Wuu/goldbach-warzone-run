@@ -472,6 +472,42 @@ def covered_by_external(b0c, nbc, ext):
     return EXT.covered_by_external(b0c, nbc, ext)
 
 
+def balanced_lines(items):
+    """link 归约 sketch 的证明体：平衡二叉派发 b -> 唯一 chunk。
+
+    为什么不用扁平 by_cases 链（2026-12-24 实测）：
+      * 扁平链的证明项是 O(n²)（每一步 exact 都把剩下的链塞进 else 分支），
+        250 个 chunk 的 link 在平台上直接 CE；
+      * 平衡二叉树的证明项是 O(n)、深度只有 log2(n)（250 个 chunk -> 8 层），
+        每个分支都很小，平台侧编译/展开都轻。
+
+    真正的瓶颈是 **import 编译**（每 link 挂 250 个 chunk 模块 ≈ 130~150 s，
+    平台硬上限 300 s），所以 link 数取 8（250 chunk/link）——见 LINK_COUNT_BUDGET.md。
+
+    叶子处调用 chunk 定理：exact <chunk> b hb (by omega) (by omega) n hn。
+    两个 omega 分别证 hlo/hhi：路径上每层的 b < M 或 M <= b 都在上下文里，
+    加上父节点的 hlo/hhi，omega 能算出该 chunk 的区间条件。
+    """
+    lines = ['  intro n hn']
+    xs = sorted(items, key=lambda it: int(it.get('b0') or 0))
+
+    def rec(lo, hi, depth, indent):
+        if hi - lo == 1:
+            it = xs[lo]
+            lines.append('%s· exact %s b hb (by omega) (by omega) n hn'
+                         % (' ' * indent, it.get('use_name') or it['name']))
+            return
+        mid = (lo + hi) // 2
+        bound = xs[mid]['b0']
+        lines.append('%s· rcases Nat.lt_or_ge b %d with h%d | h%d'
+                     % (' ' * indent, bound, depth, depth))
+        rec(lo, mid, depth + 1, indent + 2)
+        rec(mid, hi, depth + 1, indent + 2)
+
+    rec(0, len(xs), 0, 2)
+    return lines
+
+
 def sketch_missing(links, ids):
     """给「25 个 chunk 全部 Proved、且 sketch 未被接受/在飞」的 link 交 sketch。
 
@@ -623,20 +659,10 @@ def sketch_missing(links, ids):
               '        exists (q : Nat), Membership.mem (GoldbachSieve.survivors (b * 1000000 - 5569)',
               '          (min (4 * 10 ^ 14) ((b + 1) * 1000000 - 1)) 20000000) q /\\',
               '          n = p + q := by']
-        # 去点扁平（平台实测 ACCEPTED）：by_cases 链去掉 bullet，全部 2 空格同级。
-        # tactic 顺序应用到第一个目标，exact 逐个消耗；N 个 by_cases + N 个 exact 平衡。
-        npc = len(items)
-        for i in range(npc):
-            bound = items[i]['b0'] + int(items[i].get('nb') or CHUNK)
-            # 名字必须与 chunk 定理名逐字一致（grp19_k1851，不是 grp19_1851）；
-            # 若该区间由平行节点证过，则调用那个已证的节点。
-            call = ('exact ' + items[i].get('use_name', items[i]['name']) +
-                    ' b hb (by omega) ')
-            if i < npc - 1:
-                L.append('  by_cases hk%d : b < %d' % (i, bound))
-                L.append('  ' + call + 'hk%d' % i)
-            else:
-                L.append('  ' + call + '(by omega)')
+        # 派发形状：平衡二叉（扁平 by_cases 链在 250 chunk 时平台 CE，见 balanced_lines）。
+        # 名字必须与 chunk 定理名逐字一致（grp19_k1851，不是 grp19_1851）；
+        # 若该区间由平行节点证过，则调用那个已证的节点（use_name）。
+        L += balanced_lines(items)
         content = chr(10).join(L) + chr(10)
         open(sketch, 'w', encoding='utf-8').write(content)
         # 内容指纹写进 explanation：下一轮若上次是 CE 且指纹相同，说明内容没改过，

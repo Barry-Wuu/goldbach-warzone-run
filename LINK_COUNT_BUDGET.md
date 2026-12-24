@@ -49,9 +49,39 @@ link 层只是把 2000 个 chunk 分组，不改变块覆盖，所以问题变�
 
 ## 影响范围
 
-- 改动：`p2m_p8_struct.py` 的 `DEFAULT`（20/100/2000 → 8/250/5000）。
-- 已建好的 grp 不受影响：每个 grp 的结构由 `p8_struct_<grp>.json` 钉死
-  （grp07~grp15 = 20/100/2000，grp05/grp06 = 平台既有的 80/25/500）。
-- 新 grp（grp16 起）走 bootstrap-part8.yml 的 resolve()，自动采用 8 link。
-- link sketch 的分派方式不用改：`p2m_sweep.sketch_missing` 用的是扁平 `by_cases` 链
-  （平台实测 ACCEPTED，深度靠 `set_option maxRecDepth 200000` 兜），250 个 chunk 没问题。
+- `p2m_p8_struct.py` 的 `DEFAULT` 已是 8/250/5000；
+  **bootstrap-part{6,7,8,9,10}.yml 改为直接读 `S.DEFAULT`**（2026-12-24 落地，
+  此前这五个 workflow 仍写死 `nl, nc, lb = 20, 100, 2000`，所以实际建出来的还是 20 link）。
+- 已建好的 grp 不受影响：每个 grp 的结构由 `p7_struct_<grp>.json` / `p8_struct_<grp>.json` 钉死
+  （bootstrap 探测到已有 struct 就沿用，保证同一 grp 的 prep/sweep/link 结构一致）。
+  part_6 的 grp22~grp25 已经是 20 link × 100 chunk × 2000 块且在收尾，不重切
+  （重切等于作废已证成果）。
+
+## 派发形状：必须是**平衡二叉**，不是扁平 by_cases 链（2026-12-24 实测）
+
+link 的归约 sketch 要把 `b` 派发到唯一那个覆盖它的 chunk。三种形状实测：
+
+| 形状 | chunk 数 | 平台结果 |
+|---|---|---|
+| 扁平 `by_cases` 链（每步 `by_cases hk : b < bound` + `exact`，全部平铺） | 100 | ACCEPTED |
+| 扁平 `by_cases` 链 | 250 | CE |
+| 「平衡分派」但 bullet 平铺（`rcases` 与 `exact` 同层，没嵌套） | 100 | `unsolved goals` / `case inl.inl.inl` |
+| 「平衡分派」但 bullet 平铺 | 250 | CE |
+| **平衡二叉 + 正确嵌套**（`p2m_sweep.balanced_lines`） | 100 | **SKETCH_ACCEPTED**（part_6 grp25 s17 实测） |
+
+结论：
+
+- 之前卡住 8 link 的**不是平台扛不住 250**，而是「平衡分派生成器」的 bullet 没嵌套
+  ——两种形状都因为同一个 bug 挂掉，看起来像「250 超时」。
+- 扁平链的证明项是 O(n²)（每步 exact 都把剩下的链塞进 else 分支）；
+  平衡二叉树的证明项是 O(n)、深度 log2(n)（250 个 chunk -> 8 层），平台侧编译/展开都轻。
+- 生成器：`p2m_sweep.balanced_lines()`，叶子处
+  `exact <chunk> b hb (by omega) (by omega) n hn`（两个 omega 靠路径上的 `b < M` / `M <= b` 证出该 chunk 的区间条件）。
+
+## 风险提示
+
+250 个 import 的编译耗时 130~150 s（实测），平台硬上限 300 s —— 余量约 2 倍，
+但**平台有并发负载时 100 个 import 也曾跑到 220 s**。所以：
+
+- sketch 提交失败（ERROR/超时）时 sweep 会下一轮重投，负载降下来通常能过；
+- 盯着 `p2m_sweep` 日志里的 `sketch <label> -> <status>`，出现 ERROR 连续两轮就要考虑回退到 20/100/2000。
