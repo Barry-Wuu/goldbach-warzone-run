@@ -12767,7 +12767,7 @@
   {
    "hi": 58831899,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1595b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "8af925e6-6a7f-5aa1-b8a3-316a5a9d1d6f"
   }
  ],
@@ -12807,7 +12807,7 @@
   {
    "hi": 58831999,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1600b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "b2e8ba24-6d5d-5b6f-ae0a-c1e7e5de57a6"
   }
  ],
@@ -14431,7 +14431,7 @@
   {
    "hi": 58836059,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1803b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "334e00a1-5266-5f23-9c0d-3a1fff9d39fe"
   }
  ],
@@ -14439,7 +14439,7 @@
   {
    "hi": 58836079,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1804b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "a05771ab-3055-574f-b9cd-c4b1e6cb704c"
   }
  ],
@@ -14463,7 +14463,7 @@
   {
    "hi": 58836139,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1807b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "5d2a8627-7ce4-5231-8525-6552e8b6c84d"
   }
  ],
@@ -14557,7 +14557,7 @@
   {
    "hi": 58836359,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1818b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "19d29b92-9530-5992-9ece-e8271529b01f"
   }
  ],
@@ -14589,7 +14589,7 @@
   {
    "hi": 58836439,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1822b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "a6a44170-f904-502a-98ec-4027f9274ad0"
   }
  ],
@@ -14605,7 +14605,7 @@
   {
    "hi": 58836479,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1824b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "c9fe6eec-4d88-5760-aef5-79c77f483d78"
   }
  ],
@@ -14613,7 +14613,7 @@
   {
    "hi": 58836499,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_1_part_9_grp21_k1825b",
-   "status": "Open",
+   "status": "Proved",
    "tid": "79eca860-c918-55c2-bc0c-9246233d6601"
   }
  ],
