@@ -104,34 +104,74 @@ def is_transient(msg):
     return any(x.lower() in m for x in TRANSIENT_MARKS)
 
 
-def submission_stats():
+def release_failed_claims(claims, ids, failed_tids):
+    """失败块的认领立刻释放。
+
+    认领的目的是「别让两个 worker 同时证同一个 chunk」。一旦那次提交已经
+    失败（平台侧 300s 编译超时 / 30s 词法超时都是这类），持有者已经收工，
+    认领没有再保护任何东西；按 TTL 压着只会让失败块空转排队。
+    part_6 grp25 实测：失败块要等 ~30 分钟才被重派，而失败占提交量约 20%。
+
+    返回 (剩余认领, 被释放的认领 key)。
+    """
+    pfx = GRP + '_k'
+    keep, released = {}, []
+    for k, v in (claims or {}).items():
+        ik = k[len(pfx):] if k.startswith(pfx) else k
+        tid = (ids or {}).get(ik)
+        if tid and tid in failed_tids:
+            released.append(k)
+            continue
+        keep[k] = v
+    return keep, released
+
+
+def submission_stats(pages=6):
     """平台最近提交：每个 theorem 的最新状态、失败次数、失败分类。
 
     返回 (latest, fails, failed_tids)：
-      latest      —— 每个 theorem 最新一次提交的状态（列表按新到旧，只取第一条）
+      latest      —— 最近一页里每个 theorem 最新一次提交的状态（算「在飞」用）
       fails       —— **实质**失败次数（瞬时平台错误不计入，避免误放弃）
-      failed_tids —— 最新一次提交是失败/拒绝的 theorem（优先重派）
+      failed_tids —— 最新一次提交是失败/拒绝的 theorem（优先重派 + 释放认领）
+
+    为什么要翻多页：平台 /submissions 单页上限就是 100 条（limit=300 也只回 100），
+    按本舰队 ~170 条/小时的提交速率，一页只覆盖 ~15 分钟；只看一页的话失败块
+    很快就滑出窗口，「失败块优先重派」形同虚设 —— 实测 part_6 grp25 的失败块
+    要等认领过期（~30 分钟）才被重派，白白空转。因此这里翻 pages 页收集失败信息，
+    但「在飞」仍只按第一页算，避免改变每轮派工额度。
     """
     latest, fails, failed_tids = {}, {}, set()
+    seen = set()
     try:
-        r = g('/submissions?limit=300')
+        n = max(1, int(pages))
     except Exception:
-        return latest, fails, failed_tids
-    for s in r.get('submissions', []):
-        tid = s.get('theorem_id')
-        if not tid:
-            continue
-        stt = s.get('status')
-        # 列表按新到旧排：同一 tid 只认第一条（最新那条）。
-        # 旧写法后面又用 later 条目覆盖，结果「最新状态」其实变成了最旧那条。
-        first = tid not in latest
-        if first:
-            latest[tid] = stt
-        if stt in ('CE', 'SORRY', 'REJECTED', 'ERROR', 'FAILED'):
-            if first and not is_transient(s.get('error_message')):
-                fails[tid] = fails.get(tid, 0) + 1
+        n = 1
+    for page in range(1, n + 1):
+        try:
+            path = '/submissions?limit=100' if page == 1 else '/submissions?limit=100&page=%d' % page
+            r = g(path)
+        except Exception:
+            break
+        subs = r.get('submissions') or []
+        if not subs:
+            break
+        for s in subs:
+            tid = s.get('theorem_id')
+            if not tid:
+                continue
+            stt = s.get('status')
+            # 列表按新到旧排（页间也是新→旧）：同一 tid 只认第一条（最新那条）。
+            # 旧写法后面又用 later 条目覆盖，结果「最新状态」其实变成了最旧那条。
+            first = tid not in seen
             if first:
-                failed_tids.add(tid)
+                seen.add(tid)
+                if page == 1:
+                    latest[tid] = stt
+            if stt in ('CE', 'SORRY', 'REJECTED', 'ERROR', 'FAILED'):
+                if first and not is_transient(s.get('error_message')):
+                    fails[tid] = fails.get(tid, 0) + 1
+                if first:
+                    failed_tids.add(tid)
     return latest, fails, failed_tids
 
 
@@ -241,6 +281,9 @@ def main():
             claimed = {}
     now = time.time()
     claimed = {k: v for k, v in claimed.items() if now - float(v.get('at', 0)) < CLAIM_TTL}
+    claimed, released = release_failed_claims(claimed, ids, failed_tids)
+    if released:
+        log('释放失败块的认领 %d 个：%s' % (len(released), sorted(released)[:10]))
     if claimed:
         log('避让中（别的 worker 认领）：%s' % sorted(claimed))
 
@@ -430,6 +473,8 @@ def main():
             cur = json.load(open(cpath))
         now = time.time()
         cur = {k: v for k, v in cur.items() if now - float(v.get('at', 0)) < CLAIM_TTL}
+        # 失败块的认领一并从表里删掉（释放是全局的，别的 worker 也能立刻重派）
+        cur, _rel = release_failed_claims(cur, ids, failed_tids)
         for t in todo:
             cur.setdefault(t['key'], {'b0': t['b0'], 'at': now, 'by': 'ci'})
         json.dump(cur, open(cpath, 'w'), indent=1)
