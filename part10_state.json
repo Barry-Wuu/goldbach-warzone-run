@@ -1,0 +1,43 @@
+{
+ "grps": [
+  "grp01",
+  "grp02",
+  "grp03",
+  "grp04",
+  "grp05",
+  "grp06",
+  "grp07",
+  "grp08",
+  "grp09",
+  "grp10",
+  "grp11",
+  "grp12",
+  "grp13",
+  "grp14",
+  "grp15",
+  "grp16",
+  "grp17",
+  "grp18",
+  "grp19",
+  "grp20",
+  "grp21",
+  "grp22",
+  "grp23",
+  "grp24",
+  "grp25"
+ ],
+ "active": "grp02",
+ "done": [
+  "grp01",
+  "grp06",
+  "grp07",
+  "grp08",
+  "grp09",
+  "grp10",
+  "grp11",
+  "grp21",
+  "grp22",
+  "grp25"
+ ],
+ "updated": "2026-12-24 09:27:10"
+}
