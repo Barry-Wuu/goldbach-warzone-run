@@ -351,7 +351,28 @@ def main():
                     break
         return start_next_part(state_name, state, part, a.dry_run)
 
-    nxt = 'grp%02d' % (n + 1)
+    # 下一个**真正要干**的 grp：父节点已被证完的（对方先证完的大区）直接跳过 ——
+    # 不给它建点、不给它推 worker。
+    # 2026-12-24 实测：part_10 的 grp11/grp12 早就被对方证完，advance 却照样
+    # 一路推 7 个 Kaggle kernel，十几分钟内把账号推到 429 限流，舰队整个哑掉。
+    nxt = None
+    for _i in range(n + 1, 26):
+        cand = 'grp%02d' % _i
+        stt = theorem_status((parents.get(cand) or {}).get('tid', ''))
+        if stt == 'Proved':
+            log('%s 父节点已 Proved —— 跳过（不建点、不推 worker）' % cand)
+            done = sorted(set(done) | {cand})
+            continue
+        nxt = cand
+        break
+    if not nxt:
+        log('%s 剩下的 grp 全部已 Proved，整个 part 收官' % part)
+        state.update({'done': done, 'active': None,
+                      'updated': time.strftime('%Y-%m-%d %H:%M:%S')})
+        if not a.dry_run:
+            json.dump(state, open(sp, 'w'), encoding='utf-8', indent=1)
+        return start_next_part(state_name, state, part, a.dry_run)
+
     base = int(parents[nxt]['base'])
     tid = parents[nxt]['tid']
     log('点亮 %s -> 推进到 %s (base=%d tid=%s)' % (grp, nxt, base, tid))

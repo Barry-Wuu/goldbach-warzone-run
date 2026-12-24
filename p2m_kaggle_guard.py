@@ -27,7 +27,14 @@ WF = 'kaggle-p8-fleet.yml'
 ACCOUNTS = ['wubarry', 'barrywuqq0', 'barrywuqq1']
 TOK = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
 CAPS_FILE = 'kaggle_fleet/account_caps.json'
-TAG = os.environ.get('P2M_TAG', 'p8') or 'p8'
+# 战区由 part_queue.json 决定（见 current_zone()）。
+# 2026-12-24 修：原来 TAG 写死 'p8'、读 part8_state.json —— 战区推进到
+# part_9 / part_10 之后，guard 一直在查一个早就收官的大区，等于没看
+# （而它的 cron 在本仓库又从不触发）。现在跟着队列走。
+TAG = os.environ.get('P2M_TAG', '') or ''
+PART = ''
+STATE_FILE = ''
+COOLDOWN = 900   # 秒：两次「重新拉起」之间的最小间隔（避免 Kaggle 限流下反复推）
 SLUG = '%s/' + TAG + '-%s-cert-worker-s%do%d'
 ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
 DEAD = ('ERROR', 'CANCELLED', 'CANCELED')
@@ -64,20 +71,52 @@ def gh(path, method='GET', payload=None):
     return json.loads(raw) if raw else {}
 
 
-def active_grp():
+def current_zone():
+    """当前在推的大区：(part, tag, state_file)。
+
+    按 part_queue.json 取**第一个未 done** 的 part（done = 已收官），
+    tag 用队列里的，避免手写死。
+    """
+    global TAG, PART, STATE_FILE
     try:
-        st = json.load(open(os.path.join(WD, 'part%s_state.json' % TAG[1:]), encoding='utf-8'))
+        q = json.load(open(os.path.join(WD, 'part_queue.json'), encoding='utf-8'))
     except Exception as e:
-        log('读 part8_state.json 失败 %r' % (e,))
+        log('读 part_queue.json 失败 %r' % (repr(e)[:80],))
         return None
+    done = set(q.get('done') or [])
+    for ent in (q.get('order') or []):
+        if ent.get('part') in done:
+            continue
+        part = ent.get('part') or ''
+        num = re.sub(r'\D', '', part)
+        tag = ent.get('tag') or ('p%s' % num)
+        TAG, PART, STATE_FILE = tag, part, 'part%s_state.json' % num
+        log('当前大区: %s (tag=%s, state=%s)' % (part, tag, STATE_FILE))
+        return (part, tag, STATE_FILE)
+    log('队列里没有待办大区')
+    return None
+
+
+def active_grp():
+    sf = STATE_FILE or ('part%s_state.json' % TAG[1:])
+    try:
+        st = json.load(open(os.path.join(WD, sf), encoding='utf-8'))
+    except Exception as e:
+        log('读 %s 失败 %r' % (sf, repr(e)[:80]))
+        return None
+    done = set(st.get('done') or [])
     grp = (st.get('active') or '').strip()
-    done = st.get('done') or []
-    if not grp:
-        return None
-    if grp in done:
-        log('%s 已在 done 列表里，视为收官' % grp)
-        return None
-    return grp
+    if grp and grp not in done:
+        return grp
+    # active 可能已经收官（advance 先把当前 grp 记 done，再指向下一个）：
+    # 往后找第一个还没收官的 grp —— 那才是要拉 worker 的那个。
+    for i in range(1, 26):
+        g = 'grp%02d' % i
+        if g not in done:
+            log('active=%s 已收官，改盯 %s' % (grp or '-', g))
+            return g
+    log('%s 的 25 个 grp 全部收官' % PART)
+    return None
 
 
 def plan_ready(grp):
@@ -135,7 +174,27 @@ def dispatch_start(grp):
         return False
 
 
+def dispatch_cooldown_ok():
+    """冷却：两次拉起之间至少 COOLDOWN 秒。
+
+    Kaggle 限流（429 / batch CPU 会话上限）时，每轮 sweep 都推一次只会让限流
+    更严重 —— 拉起来一次，等够时间再试。
+    """
+    p = os.path.join(WD, 'state', 'guard_dispatch.json')
+    try:
+        last = float((json.load(open(p)) or {}).get('at') or 0)
+    except Exception:
+        last = 0
+    if time.time() - last < COOLDOWN:
+        log('距上次拉起不足 %d 秒，本轮不再 dispatch（等限流恢复）' % COOLDOWN)
+        return False
+    return True
+
+
 def main():
+    if not current_zone():
+        log('没有待办大区，退出')
+        return 0
     grp = active_grp()
     if not grp:
         log('没有 active grp，退出')
@@ -157,8 +216,16 @@ def main():
         return 0
     if fleet_run_active():
         return 0
+    if not dispatch_cooldown_ok():
+        return 0
     log('%s fleet 全灭 → 重新拉起 %d 分片（%d 核）' % (grp, len(shards), len(shards) * 4))
     dispatch_start(grp)
+    try:
+        os.makedirs(os.path.join(WD, 'state'), exist_ok=True)
+        json.dump({'at': time.time(), 'grp': grp},
+                  open(os.path.join(WD, 'state', 'guard_dispatch.json'), 'w'))
+    except Exception as e:
+        log('写冷却标记失败 %r' % (repr(e)[:60],))
     return 0
 
 

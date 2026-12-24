@@ -173,6 +173,9 @@ def main():
     if not dispatch(wf, {'max_chunks': os.environ.get('P2M_MAX_CHUNKS', '12')}):
         return 1
     log('chained next run of %s (remaining %d)' % (wf, n))
+    # 舰队看门狗心跳：GitHub 的 cron 在本仓库从不触发（事件统计 0），
+    # 所以每轮 sweep 的 rechain 顺带派一次 guard —— 舰队全灭时 guard 会重拉 worker。
+    dispatch('kaggle-p8-guard.yml', {})
     return 0
 
 

@@ -55,5 +55,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          # 另两个账号的 token：guard 要逐账号查 kernel 状态，
+          # 没有它们的 token 就只查得到 wubarry 那 5 个分片。
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
         run: |
           python3 p2m_kaggle_guard.py
