@@ -222,7 +222,7 @@ def sketch_imports(content):
     return out
 
 
-def retire_abandoned(old_sid, keep_imports, tid, cap=30):
+def retire_abandoned(old_sid, keep_imports, tid, cap=60):
     """撤旧 sketch 之后，把「旧 import 清单里有、新清单不用」的节点退役。
 
     这些就是同一区间的重复副本（例如 b 变体）——留着它们，分解树里就一直
@@ -249,18 +249,29 @@ def retire_abandoned(old_sid, keep_imports, tid, cap=30):
             nm = c.get('theorem_name')
             if nm and c.get('theorem_id'):
                 name2tid[nm.replace('.', '_')] = c['theorem_id']
-    n = 0
+    targets = []
     for gi in sorted(gone):
-        if n >= cap:
+        if len(targets) >= cap:
             break
         tv = name2tid.get(gi)
-        if not tv:
-            continue
+        if tv:
+            targets.append((gi, tv))
+    if not targets:
+        return 0
+    # 并发退役：串行的话每个节点 ~1 s，一条 link 上百个就把 sweep 步骤拖到超时。
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(t):
+        gi, tv = t
         try:
             patch('/theorems/%s' % tv, {'deprecated': True})
-            n += 1
+            return 1
         except Exception as e:
             log('retire %s 失败 %r' % (gi[-24:], repr(e)[:80]))
+            return 0
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        n = sum(ex.map(one, targets))
     return n
 
 
@@ -508,6 +519,30 @@ def balanced_lines(items):
     return lines
 
 
+def need_plain_upgrade(cur_imports, want):
+    """当前生效的 sketch 是否**还在用 b 变体**，而目标清单该用无 b 的那个。
+
+    只有这一种差异才需要换 sketch（2026-12-24 盯出来的漂移问题）：
+      * 目标清单用 plain、当前用 b  -> 要换（用户要求：优先无 b 节点）；
+      * 目标清单用 b、当前用 plain  -> **不用换**：b 刚被证完，want 漂移了；
+        当前这份继续用 plain 一样能把 link 收口，换来换去永远收敛不了
+        （曾因此让 s13/s14 停手，旧 sketch 留在树上变成证不到的义务）。
+    """
+    def variants(imps):
+        out = {}
+        for gi in imps or ():
+            m = re.search(r'_k(\d+)(b?)$', gi)
+            if m:
+                out[str(int(m.group(1)))] = m.group(2)
+        return out
+    cv = variants(cur_imports)
+    wv = variants(want)
+    for k, var in wv.items():
+        if var == '' and cv.get(k) == 'b':
+            return True
+    return False
+
+
 def sketch_missing(links, ids):
     """给「25 个 chunk 全部 Proved、且 sketch 未被接受/在飞」的 link 交 sketch。
 
@@ -585,50 +620,40 @@ def sketch_missing(links, ids):
         # 换法：先投新的，等新的被接受后下一轮再撤老的 —— 中间不留「老的新都没生效」的窗口。
         want = desired_imports(items)
         if acc:
-            cur = None
-            unknown = False
-            for x in acc:
-                content = fetch_solution(x.get('id'))
-                if not content:
-                    # 取不到原内容 -> 没法判断清单是否一致，此时**不能**当成「清单过时」
-                    # （否则会误投一份新 sketch，平台上两套 children 并存，link 卡死）。
-                    unknown = True
-                    continue
-                if sketch_imports(content) == want:
-                    cur = x
-                    break
-            if cur is not None:
-                for x in acc_all:
-                    if x.get('id') == cur.get('id'):
-                        continue
-                    try:
-                        if not x.get('deprecated_at'):
-                            patch('/submissions/%s' % x.get('id'), {'deprecated': True})
-                            log('sketch %s：撤掉过期的旧 sketch %s' % (label, x.get('id')))
-                        # 被弃用的重复副本（同一区间的 b 变体）一并退役，
-                        # 否则分解树里一直挂着两套 children。
-                        nret = retire_abandoned(x.get('id'), want, tid)
-                        if nret:
-                            log('sketch %s：退役 %d 个被弃用的重复副本节点' % (label, nret))
-                    except Exception as e:
-                        log('sketch %s 撤旧失败 %r' % (label, repr(e)[:100]))
-                done[label] = 'accepted'
-                continue
-            if unknown:
+            # 当前生效的是**最新**那份（提交列表按新到旧排；分解树里
+            # 未 deprecated 的最新 entry 就是它，派工也跟着它走）。
+            keep = acc[0]
+            kcontent = fetch_solution(keep.get('id'))
+            if not kcontent:
                 done[label] = 'unknown'
                 log('sketch %s：读不到已接受 sketch 的原内容，本轮不动（等下一轮重试）' % label)
                 continue
-            if pend:
-                done[label] = 'pending'
+            kimports = sketch_imports(kcontent)
+            # 更旧的已接受 sketch：在分解树里挂着的 children 不该再算义务 -> 撤掉。
+            for x in acc[1:]:
+                try:
+                    patch('/submissions/%s' % x.get('id'), {'deprecated': True})
+                    log('sketch %s：撤掉更旧的 sketch %s（保留最新 %s）'
+                        % (label, x.get('id'), keep.get('id')))
+                except Exception as e:
+                    log('sketch %s 撤旧失败 %r' % (label, repr(e)[:100]))
+            # 退役被弃用的重复副本（同一区间的 b 变体）：每轮有上限，分几轮做完。
+            # 保留清单 = 当前生效那份的 import（不是 want：want 会随节点被证完而漂移）。
+            for x in acc_all:
+                if x.get('id') == keep.get('id'):
+                    continue
+                try:
+                    nret = retire_abandoned(x.get('id'), kimports, tid)
+                    if nret:
+                        log('sketch %s：退役 %d 个被弃用的重复副本节点' % (label, nret))
+                except Exception as e:
+                    log('sketch %s 退役失败 %r' % (label, repr(e)[:100]))
+            if need_plain_upgrade(kimports, want):
+                # 当前这份还在用 b 变体、目标清单该用无 b 的那个 -> 换一份新的
+                log('sketch %s：import 清单过时（优先无 b 节点），换新 sketch' % label)
+            else:
+                done[label] = 'accepted'
                 continue
-            if len(acc) >= 2:
-                # 已有两份以上已接受的 sketch、没有一份是目标清单 -> 不再投：
-                # 否则每轮都会投一份新的，永远收敛不了（平台归一化等原因）。
-                done[label] = 'stale'
-                log('sketch %s：已有 %d 份已接受 sketch 且都不是目标清单，停止换（需人工看）'
-                    % (label, len(acc)))
-                continue
-            log('sketch %s：import 清单已过时（优先无 b 节点），换新 sketch' % label)
         elif pend:
             # 没有已接受的 sketch，但有一份还在 PENDING：等它落地，别再投一份。
             done[label] = 'pending'
