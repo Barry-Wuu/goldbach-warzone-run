@@ -76,9 +76,10 @@ def commit_push(paths, msg, dry=False):
         log('[dry] would commit/push: %s' % paths)
         return True
     add = [p for p in paths if os.path.exists(os.path.join(WD, p))]
-    r = run(['git', '-C', WD, 'add', '--'] + add)
-    if r.returncode != 0:
-        log('git add failed:', r.stderr[:200])
+    if add:
+        r = run(['git', '-C', WD, 'add', '--'] + add)
+        if r.returncode != 0:
+            log('git add failed:', r.stderr[:200])
     if run(['git', '-C', WD, 'diff', '--cached', '--quiet']).returncode == 0:
         log('no staged diff, skip commit')
         return True
@@ -95,6 +96,65 @@ def commit_push(paths, msg, dry=False):
         log('push attempt %d failed: %s' % (i + 1, (r.stderr or r.stdout)[:160]))
         time.sleep(2 + (i * 5) % 9)
     return False
+
+
+WF_DIR = os.path.join('.github', 'workflows')
+
+
+def part_workflow_files(part, tag=None):
+    """这个大区专用的 workflow 文件（sweep-grpNN-<tag>.yml + bootstrap-part<N>.yml）。
+
+    判据是 part_queue.json 里该 part 的 tag（p6 / p7 / p9 / p10 …），
+    不用按文件名猜 —— 不同 part 的 grp 编号会重名（grp25-p6 与 grp25-p7
+    都是同一个 grp 号），只按 grp 号删会误伤另一个大区。
+    """
+    tag = tag or tag_of(part)
+    pnum = part_num(part)
+    out = []
+    d = os.path.join(WD, WF_DIR)
+    if not os.path.isdir(d):
+        return out
+    for fn in sorted(os.listdir(d)):
+        if not fn.endswith('.yml'):
+            continue
+        if re.match(r'^sweep-grp\d+-%s\.yml$' % re.escape(tag), fn):
+            out.append(fn)
+        elif fn == 'bootstrap-part%d.yml' % pnum:
+            out.append(fn)
+    return out
+
+
+def cleanup_done_workflows(parts, tags=None, dry=False):
+    """已收官大区的 workflow 自动清掉。
+
+    为什么清：收官后再留着一堆 sweep-grpXX-p6.yml，只会躺在 Actions 列表里，
+    还可能被人误 dispatch（那个大区已经不需要再派工了）。
+    判据 = part_queue.json 的 done —— 队列记 done 的那一刻就删。
+
+    还有 active/queued run 的文件先留一轮：那轮跑完时它的 advance 步骤会再清一次
+    （wf_has_active_run 会排除自己这个 run），所以不会漏，也不会砍掉在跑的 run。
+    """
+    tags = tags or {}
+    removed = []
+    for part in parts or ():
+        for fn in part_workflow_files(part, tags.get(part)):
+            ap = os.path.join(WD, WF_DIR, fn)
+            if not os.path.exists(ap):
+                continue
+            if wf_has_active_run(fn):
+                log('%s：%s 还有 active run，本轮先不清（下一轮补清）' % (part, fn))
+                continue
+            if dry:
+                log('[dry] 会清掉 %s' % fn)
+                removed.append(fn)
+                continue
+            r = run(['git', '-C', WD, 'rm', '-q', '--', os.path.join(WF_DIR, fn)])
+            if r.returncode != 0:
+                log('git rm %s 失败: %s' % (fn, (r.stderr or '')[:120]))
+                continue
+            log('已收官大区 %s：清掉 workflow %s' % (part, fn))
+            removed.append(fn)
+    return removed
 
 
 def part_num(part):
@@ -153,6 +213,10 @@ def start_next_part(cur_state_path, cur_state, cur_part, dry=False):
         chosen = ent
         break
     q['done'] = sorted(done_parts)
+    # 已收官大区的 workflow 立刻清掉（含本轮刚收官的那个）。
+    # 清理走 git rm —— 删除会进暂存区，跟着下面这次 commit 一起提交。
+    _tags = {e.get('part'): e.get('tag') for e in (order or [])}
+    cleanup_done_workflows(q['done'], _tags, dry)
     if not chosen:
         log('queue 已无待办 part —— 全部任务完成')
         cur_state_path and json.dump(cur_state, open(os.path.join(WD, cur_state_path), 'w'),
@@ -231,6 +295,18 @@ def main():
     tag = tag_of(part)
     state_name = 'part%d_state.json' % pnum
     sp = os.path.join(WD, state_name)
+
+    # 每次 advance 都顺手清一遍「已收官大区遗留的 workflow」：
+    # 收官那一轮可能因为还有 active run 没删掉，这一轮补上。
+    _q = load_queue()
+    if _q.get('done'):
+        _rm = cleanup_done_workflows(_q.get('done'),
+                                     {e.get('part'): e.get('tag') for e in (_q.get('order') or [])},
+                                     a.dry_run)
+        if _rm:
+            # 删除已在暂存区（git rm），这里单独提交一次 —— 后面某些早退分支
+            # 不会再有 commit_push，暂存的删除会跟着 runner 一起消失。
+            commit_push([], 'chore(workflows): 清理已收官大区的 workflow', a.dry_run)
 
     if not a.force:
         if not ptid:
