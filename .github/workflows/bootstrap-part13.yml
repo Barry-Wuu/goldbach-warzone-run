@@ -1,0 +1,200 @@
+name: bootstrap-part13
+
+# part_13（62000000-62999999）通用 bootstrap：输入 grp，自动并发建 8 link + 批量建 2000 chunk，
+# 生成 link_nodes 兜底文件，提交 registry，然后 dispatch 对应 sweep-grpNN-p13.yml。
+# 由 p2m_part_advance.py 在上一 grp 收官时自动触发。
+
+on:
+  workflow_dispatch:
+    inputs:
+      grp:
+        description: 'part_13 grp to bootstrap (grp01..grp25, e.g. grp02)'
+        required: true
+        default: 'grp02'
+      stage:
+        description: 'all / links / chunks'
+        required: false
+        default: 'all'
+        type: choice
+        options: [all, links, chunks]
+
+concurrency:
+  group: bootstrap-part13
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout (retry)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            rm -rf _repo
+            if git clone --depth 1 --branch main "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" _repo ; then
+              cp -a _repo/. . && rm -rf _repo
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              echo "checkout ok (attempt $i)"
+              exit 0
+            fi
+            echo "checkout attempt $i failed, retry in 20s"
+            sleep 20
+          done
+          exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install numpy requests
+
+      - name: Resolve grp params -> env (默认 8 link，吸收外部同区间 link)
+        env:
+          GRP_IN: ${{ inputs.grp }}
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+          P2M_TAG: p13
+        run: |
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json, os, sys
+          sys.path.insert(0, os.getcwd())
+          grp = os.environ['GRP_IN'].strip()
+          parents = json.load(open('part13_grp_parents.json', encoding='utf-8'))
+          if grp not in parents:
+              raise SystemExit('unknown grp: ' + grp)
+          base = parents[grp]['base']
+          # 默认 8 link × 250 chunk × 5000 块（用户 2026-12-23/24 决定：默认设 8 link；
+          # 8 是平台 300 秒 import 编译上限下的地板，见 LINK_COUNT_BUDGET.md）。
+          # 同时兼容吸收别人已设的 link —— 吸收在 p2m_bootstrap_links_conc.py 里按区间做。
+          # 仅当该 grp 已有 struct 文件（此前已按某结构 bootstrap 并在跑，如 grp06 的 80-link）
+          # 时沿用之，保证同一 grp 的 prep/sweep/link 结构一致。
+          import p2m_p8_struct as S
+          old = S.load_struct(grp)
+          if old and old.get('nlink'):
+              nl, nc, lb = int(old['nlink']), int(old['nchunk']), int(old['link_blocks'])
+              src = 'existing-file:' + str(old.get('source'))
+          else:
+              nl, nc, lb = S.DEFAULT['nlink'], S.DEFAULT['nchunk'], S.DEFAULT['link_blocks']
+              S.save_struct(grp, nl, nc, lb, 20, source='default8+absorb')
+              src = 'default8+absorb'
+          print('P2M_NLINK=%d' % nl)
+          print('P2M_NCHUNK=%d' % nc)
+          print('P2M_LINK_BLOCKS=%d' % lb)
+          print('P2M_STRUCT_SOURCE=' + src)
+          print('GRP=' + grp)
+          print('P2M_GRP=' + grp)
+          print('P2M_PART=part_13')
+          print('P2M_GRPBASE=%d' % base)
+          print('P2M_PARENT_TID=' + parents[grp]['tid'])
+          print('P2M_CHUNK=20')
+          print('P2M_TAG=p13')
+          print('P2M_BOOT_WORKERS=12')
+          PY
+          source "$GITHUB_ENV"
+          echo "resolved: $GRP base=$P2M_GRPBASE tid=$P2M_PARENT_TID nlink=$P2M_NLINK nchunk=$P2M_NCHUNK lb=$P2M_LINK_BLOCKS src=$P2M_STRUCT_SOURCE"
+
+      - name: Bootstrap links (concurrent)
+        if: ${{ inputs.stage == 'links' || inputs.stage == 'all' }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          echo "=== 并发建 $P2M_NLINK link ($GRP, base=$P2M_GRPBASE) ==="
+          python p2m_bootstrap_links_conc.py
+
+      - name: Bootstrap 2000 chunks (batched 25/req)
+        if: ${{ inputs.stage == 'chunks' || inputs.stage == 'all' }}
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          echo "=== 批量建 2000 chunk ($GRP; $P2M_NLINK link × $P2M_NCHUNK chunk × 20 块; 幂等) ==="
+          python p2m_grp05_prep.py --stage chunks
+
+      - name: Generate link_nodes file for parent proof
+        env:
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, os.getcwd())
+          grp = os.environ['GRP']
+          all_links = json.load(open('grp%s_all_links_p13.json' % grp[3:], encoding='utf-8'))
+          prefix = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_13_%s_' % grp
+          try:
+              from p2m_ci_api import g
+              def st(tid):
+                  try:
+                      return g('/theorems/' + tid).get('status') or 'Open'
+                  except Exception:
+                      return 'Open'
+          except Exception:
+              st = lambda tid: 'Open'
+          nmap_p = '%s_link_names_p13.json' % grp
+          name_map = json.load(open(nmap_p, encoding='utf-8')) if os.path.exists(nmap_p) else {}
+          out = {lab: {'name': name_map.get(lab, prefix + lab), 'tid': tid, 'status': st(tid)}
+                 for lab, tid in all_links.items() if tid}
+          fn = '%s_link_nodes_p13.json' % grp
+          json.dump(out, open(fn, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+          print('wrote %s with %d links' % (fn, len(out)))
+          PY
+
+      - name: Commit registries
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add grp${GRP#grp}_all_links_p13.json grp${GRP#grp}_open_links_p13.json \
+                  parent_tids_${GRP}_p13.json all_${GRP}_ids_p13.json \
+                  chunk_plan_${GRP}_p13.json ${GRP}_link_nodes_p13.json 2>/dev/null || true
+          # 实际文件名以 $GRP 开头（grpNN_*），上面第一行是防呆，补全：
+          git add ${GRP}_all_links_p13.json ${GRP}_open_links_p13.json 2>/dev/null || true
+          git add p13_struct_${GRP}.json ${GRP}_link_names_p13.json 2>/dev/null || true
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "chore(${GRP}-p13): bootstrap (${P2M_NLINK} link / 2000 chunk)" || true
+          for i in 1 2 3 4 5; do
+            git pull --rebase --autostash || true
+            git push && break
+            echo "push attempt $i failed, retry in 20s"
+            sleep 20
+          done
+
+      - name: Dispatch sweep workflow
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sleep 5
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -sS -o /tmp/disp_body -w '%{http_code}' \
+              -X POST -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/sweep-${GRP}-p13.yml/dispatches" \
+              -d '{"ref":"main"}')
+            echo "dispatch sweep-${GRP}-p13 try $i HTTP $code"
+            if [ "$code" = "204" ]; then break; fi
+            cat /tmp/disp_body 2>/dev/null || true
+            sleep 10
+          done
+
+      - name: Start Kaggle 60-core (3-account) fleet for this grp
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # plan 已入库（上面刚提交）才推 worker——否则 worker 第 1 个 cell 拉 plan
+          # 拿 404，15 个内核全 ERROR，60 核空转（2026-12-23 grp04 事故）。
+          # kaggle-p8-guard.yml 仍作为崩溃自愈兜底。
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -sS -o /tmp/disp_body -w '%{http_code}' \
+              -X POST -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/kaggle-p8-fleet.yml/dispatches" \
+              -d "{\"ref\":\"main\",\"inputs\":{\"grp\":\"${GRP}\",\"action\":\"start\",\"tag\":\"p13\"}}")
+            echo "dispatch kaggle-p8-fleet(${GRP}) try $i HTTP $code"
+            if [ "$code" = "204" ]; then break; fi
+            cat /tmp/disp_body 2>/dev/null || true
+            sleep 10
+          done
