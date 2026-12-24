@@ -1,0 +1,25 @@
+{
+ "grp": "grp21",
+ "nshard": 7,
+ "workers": 4,
+ "accounts": [
+  "wubarry",
+  "barrywuqq0",
+  "barrywuqq1"
+ ],
+ "caps": {
+  "wubarry": 5,
+  "barrywuqq0": 1,
+  "barrywuqq1": 1
+ },
+ "slugs": [
+  "wubarry/p9-grp21-cert-worker-s0o5",
+  "wubarry/p9-grp21-cert-worker-s1o5",
+  "wubarry/p9-grp21-cert-worker-s2o5",
+  "wubarry/p9-grp21-cert-worker-s3o5",
+  "wubarry/p9-grp21-cert-worker-s4o5",
+  "barrywuqq0/p9-grp21-cert-worker-s5o1",
+  "barrywuqq1/p9-grp21-cert-worker-s6o1"
+ ],
+ "pushed_at": "2026-12-24 08:06:03"
+}
