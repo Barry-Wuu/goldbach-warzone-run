@@ -43,7 +43,22 @@ if not TOK:
 GH = 'https://api.github.com'
 REPO = 'Barry-Wuu/goldbach-warzone-run'
 H = {'User-Agent': 'x', 'Authorization': 'Bearer ' + TOK}
-PY_API_KEY = json.load(open('/workspace/prove2me_workspace/credentials.json'))['api_key']
+# API key：优先环境变量（CI 的 secret P2M_API_KEY），
+# 其次本地凭证文件。
+# 2026-12-24 修：原来硬编码读 /workspace/prove2me_workspace/credentials.json，
+# CI 里没有这个路径 -> 每次都抛 FileNotFoundError（workflow 里用 || true 兜住了，
+# 于是 auto_split 在 CI 里一直是静默 no-op，出洞的自愈根本没跑）。
+PY_API_KEY = os.environ.get('P2M_API_KEY', '').strip()
+if not PY_API_KEY:
+    for _p in ('/workspace/prove2me_workspace/credentials.json',
+               os.path.expanduser('~/credentials.json')):
+        try:
+            PY_API_KEY = json.load(open(_p, encoding='utf-8'))['api_key']
+            break
+        except Exception:
+            continue
+if not PY_API_KEY:
+    raise SystemExit('no P2M_API_KEY (env or credentials.json)')
 os.environ['P2M_API_KEY'] = PY_API_KEY
 sys.path.insert(0, WD)
 from p2m_ci_api import g, post
