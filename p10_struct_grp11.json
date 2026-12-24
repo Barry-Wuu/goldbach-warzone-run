@@ -1,0 +1,8 @@
+{
+ "grp": "grp11",
+ "nlink": 8,
+ "nchunk": 250,
+ "link_blocks": 5000,
+ "chunk": 20,
+ "source": "default8+absorb"
+}
