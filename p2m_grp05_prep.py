@@ -228,6 +228,74 @@ def find_tid(name):
     return None
 
 
+def existing_chunk_nodes():
+    """扫描平台上本 grp 已存在的 chunk 节点 -> {(lo, hi): [(name, tid, status), ...]}。
+
+    「已经有的节点不用建」：区间对得上的直接复用，不再另建一份 b 变体。
+    背景：平台在发布父节点时会物化整棵 chunk 树（本 grp 曾一次出现 2000 个
+    k0001..k2000），同一个 grp 重建（换结构/换批次）时这些区间已经有节点，
+    再建一份 b 变体就是纯重复：part_6 grp25 的 k0788 与 k0788b 就是同区间两份。
+
+    来源（都不依赖搜索索引，搜索索引分词太散，扫不全）：
+      1) 父节点分解树里的 link 节点 -> 它们各自的 children（chunk 节点，title 里带区间）；
+      2) block_index_<grp><tag>.json（sweep 维护的区块索引：每个区间的候选节点）。
+    """
+    out = {}
+
+    def add(name, tid, status, title):
+        if not name or not tid or not name.startswith(PREFIX):
+            return
+        m = re.search(r'blocks (\d+)-(\d+)', title or '')
+        if not m:
+            return
+        out.setdefault((int(m.group(1)), int(m.group(2))), []).append((name, tid, status))
+
+    # 1) 父树 -> link -> children
+    try:
+        d = g('/theorems/%s/decompositions' % PARENT_TID)
+        links = []
+        for dec in (d.get('decompositions') or []):
+            if dec.get('deprecated_at'):
+                continue
+            for c in (dec.get('children') or []):
+                nm, tid = c.get('theorem_name'), c.get('theorem_id')
+                if nm and tid and nm.startswith(PREFIX) and re.match(r'^s\d+[a-z]*$', nm[len(PREFIX):]):
+                    links.append((nm, tid))
+
+        def kids(it):
+            nm, tid = it
+            try:
+                dd = g('/theorems/%s/decompositions' % tid)
+            except Exception:
+                return []
+            return [(c.get('theorem_name'), c.get('theorem_id'), c.get('status'),
+                     c.get('theorem_title') or '')
+                    for dec in (dd.get('decompositions') or [])
+                    for c in (dec.get('children') or []) if c.get('theorem_name')]
+
+        with ThreadPoolExecutor(max_workers=12) as ex:
+            for lst in ex.map(kids, links):
+                for nm, tid, st, ttl in lst:
+                    add(nm, tid, st, ttl)
+    except Exception as e:
+        log('existing chunk scan (tree) failed: %r' % (repr(e)[:100],))
+
+    # 2) 区块索引文件（sweep 维护）
+    try:
+        bp = os.path.join(WD, 'block_index_%s%s.json' % (GRP, _suf))
+        if os.path.exists(bp):
+            idx = json.load(open(bp, encoding='utf-8'))
+            for b0, arr in idx.items():
+                for e in arr:
+                    add(e.get('name'), e.get('tid'), e.get('status'),
+                        e.get('theorem_title') or ('blocks %s-%s' % (b0, e.get('hi'))))
+    except Exception as e:
+        log('existing chunk scan (block index) failed: %r' % (repr(e)[:100],))
+
+    log('平台已有 chunk 节点区间 %d 种' % len(out))
+    return out
+
+
 def collect_tids(names, workers=12):
     out = {}
     def q(n):
@@ -300,6 +368,25 @@ def main():
             ext_segs = []
         made = []
         n_cov_skip = 0
+        n_reuse = 0
+        reused = {}          # chunk 号 -> 复用的节点全名（名字不是 k%04d / k%04db 时）
+        exist = existing_chunk_nodes()
+        # 「已在用」的节点：ids 登记 + 上轮 plan。重跑 bootstrap 时必须沿用同一批节点，
+        # 否则 dispatch 证的是 A、link 的 sketch import 的是 B，link 永远收不了口。
+        known_tids = set(v for v in (ids or {}).values() if v)
+        slot_tid = {}
+        try:
+            if os.path.exists(PLAN):
+                _old = json.load(open(PLAN, encoding='utf-8'))
+                for _k, _m in _old.items():
+                    if isinstance(_m, dict) and _m.get('tid'):
+                        known_tids.add(_m['tid'])
+                        try:
+                            slot_tid[int(_k.split('_k')[-1].rstrip('b'))] = _m['tid']
+                        except Exception:
+                            pass
+        except Exception as e:
+            log('旧 plan 读取失败（忽略）: %r' % (repr(e)[:80],))
         for s in range(1, NLINK + 1):
             first = 1 + (s - 1) * NCHUNK
             ks_all = [k for k in range(first, first + NCHUNK) if k >= a.start]
@@ -308,17 +395,46 @@ def main():
             n_cov_skip += len(ks_all) - len(part)
             for i in range(0, len(part), BATCH):
                 ks = part[i:i + BATCH]
-                if a.dry_run:
+                # 「已经有的节点不用建」：区间上已有节点就直接复用（只登记，不新建）。
+                # 平台发布父节点时会物化整棵 chunk 树；同 grp 重建时这些区间已经有节点，
+                # 再建一份 b 变体就是同区间两份节点（part_6 grp25 k0788 / k0788b）。
+                need = []
+                n_hit = 0
+                for k in ks:
+                    lo = chunk_b0(k)
+                    cands = exist.get((lo, lo + CHUNK - 1)) or []
+                    if not cands:
+                        need.append(k)
+                        continue
+                    plain = chunk_name(k)
+                    # 优先沿用**本槽位当前在用**的节点（重跑 bootstrap 不能换树：dispatch 证的是 A、
+                    # link 的 sketch import 的是 B，link 就永远收不了口），其次 ids 登记过的、
+                    # 再次已 Proved（省掉证明），最后 plain 本名。
+                    pick = sorted(cands, key=lambda c: (0 if c[1] == slot_tid.get(k) else 1,
+                                                        0 if c[1] in known_tids else 1,
+                                                        0 if c[2] == 'Proved' else 1,
+                                                        0 if c[0] == plain else 1))[0]
+                    nm = pick[0]
+                    made.append(nm)
+                    if nm not in (plain, chunk_name(k, 'b')):
+                        reused[k] = nm
+                    n_hit += 1
+                n_reuse += n_hit
+                if n_hit:
+                    log('复用已存在的 chunk 节点 %d/%d（不新建）' % (n_hit, len(ks)))
+                if not need or a.dry_run:
                     continue
-                probs = [chunk_prob(k) for k in ks]
-                jobs, names = submit(probs, 'chunks k%d..k%d' % (ks[0], ks[-1]))
+                probs = [chunk_prob(k) for k in need]
+                jobs, names = submit(probs, 'chunks k%d..k%d' % (need[0], need[-1]))
                 for j in jobs:
                     nm = j.get('name') or j.get('theorem_name')
-                    for k in ks:
+                    for k in need:
                         if nm == chunk_name(k):
                             made.append(chunk_name(k))
-                retry = [k for k in ks if chunk_name(k) in names]
+                retry = [k for k in need if chunk_name(k) in names]
                 if retry:
+                    # plain 名被占，但区间上没有可用节点（别人用同名建了别的区间）——
+                    # 换后缀名重建，区间不重叠。
                     probs2 = [chunk_prob(k, 'b') for k in retry]
                     jobs2, names2 = submit(probs2, 'chunks(b) k%d..k%d' % (retry[0], retry[-1]))
                     for j in jobs2:
@@ -337,6 +453,7 @@ def main():
     # ---- 回收 tid + 落盘
     # --stage links 时 chunk 阶段没跑，made 未定义；收尾无条件引用会 UnboundLocalError。
     made = locals().get('made', [])
+    reused = locals().get('reused', {})
     # 吸收的 label 可能对应 s05b 等后缀节点：用 bootstrap 写的 name map 找回真实全名
     nm_path = os.path.join(WD, '%s_link_names%s.json' % (GRP, _suf))
     name_map = json.load(open(nm_path, encoding='utf-8')) if os.path.exists(nm_path) else {}
@@ -349,8 +466,11 @@ def main():
 
     link_names = [_lab_full(lab) for lab in links.keys()]
     chunk_ids = {}
-    # 先按名字找回 chunk 的后缀（plain 还是 b）
+    # 先按名字找回 chunk 的后缀（plain 还是 b）；复用到自定义名字的也要登记
     for k in range(1, TOTAL_CHUNK + 1):
+        if k in reused:
+            chunk_ids['%04d' % k] = reused[k]
+            continue
         for suf in ('', 'b'):
             nm = chunk_name(k, suf)
             key = '%04d%s' % (k, suf)
@@ -380,9 +500,10 @@ def main():
     plan = {}
     for key, tid in ids_out.items():
         n = int(key.rstrip('b'))
+        nm = chunk_ids.get(key) or chunk_name(n, 'b' if key.endswith('b') else '')
         plan['%s_k%s' % (GRP, key)] = {'tid': tid, 'b0': chunk_b0(n),
                                        'link': 's%02d' % ((n - 1) // NCHUNK + 1),
-                                       'name': chunk_name(n, 'b' if key.endswith('b') else '')}
+                                       'name': nm}
     json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
     log('plan: %d 条' % len(plan))
 
