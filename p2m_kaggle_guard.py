@@ -35,9 +35,14 @@ TAG = os.environ.get('P2M_TAG', '') or ''
 PART = ''
 STATE_FILE = ''
 COOLDOWN = 900   # 秒：两次「重新拉起」之间的最小间隔（避免 Kaggle 限流下反复推）
+TOPUP_COOLDOWN = 4 * 3600   # 秒：缺分片的补齐窗口（同一 grp 4 小时内只补一次）
 SLUG = '%s/' + TAG + '-%s-cert-worker-s%do%d'
 ALIVE = ('RUNNING', 'INQUEUE', 'QUEUED', 'WAITING', 'PENDING')
 DEAD = ('ERROR', 'CANCELLED', 'CANCELED')
+# 已正常跑完（内核存在，分片任务做完了）—— 与「内核根本不存在」要分开：
+# 2026-12-25 实测，wubarry 的 4 个分片 push 时被 429，从没推起来；
+# guard 看到 UNKNOWN 当成「已收官」，于是永远不补 —— 28 核只用了 12 核。
+DONE = ('COMPLETE',)
 WD = os.environ.get('P2M_WD') or os.getcwd()
 
 
@@ -191,6 +196,66 @@ def dispatch_cooldown_ok():
     return True
 
 
+def grp_work_left(grp):
+    """该 grp 是否还有没证完的活（link 未全证 / 节点未 Proved）。
+
+    用来判断「fleet 要不要补分片」：link 全证完 = 这个 grp 的活干完了，
+    再推 worker 也是空跑。查分解树（9 次 GET），不用检索口径。
+    """
+    num = re.sub(r'\D', '', PART or '')
+    pf = os.path.join(WD, 'part%s_grp_parents.json' % num)
+    try:
+        reg = json.load(open(pf, encoding='utf-8'))
+    except Exception as e:
+        log('读 %s 失败 %r' % (os.path.basename(pf), repr(e)[:50]))
+        return True
+    tid = (reg.get(grp) or {}).get('tid')
+    if not tid:
+        return True
+    try:
+        t = g('/theorems/' + tid)
+    except Exception:
+        return True
+    if (t or {}).get('status') == 'Proved':
+        return False
+    try:
+        dec = (g('/theorems/%s/decompositions' % tid) or {}).get('decompositions') or []
+    except Exception:
+        return True
+    best = []
+    for e in dec:
+        if e.get('deprecated_at'):
+            continue
+        kk = [c for c in (e.get('children') or []) if c.get('theorem_name')]
+        if len(kk) > len(best):
+            best = kk
+    links = [c for c in best if re.search(r'_s\d+[a-z]?$', c.get('theorem_name') or '')]
+    if not links:
+        return True
+    return any(c.get('status') != 'Proved' for c in links)
+
+
+def topup_due(grp):
+    """缺分片的补齐窗口：同一 grp 最多 4 小时补一次（防反复 push 把 Kaggle API 打出 429）。
+
+    死核（ERROR/CANCELLED）不走这个窗口 —— 那是崩溃，要尽快拉起。
+    """
+    path = os.path.join(WD, 'state', 'fleet_topup_%s_%s.json' % (TAG, grp))
+    try:
+        last = float((json.load(open(path)) or {}).get('at') or 0)
+    except Exception:
+        last = 0
+    if time.time() - last < TOPUP_COOLDOWN:
+        log('距上次补齐不足 %d 秒，本轮不补' % TOPUP_COOLDOWN)
+        return False
+    try:
+        os.makedirs(os.path.join(WD, 'state'), exist_ok=True)
+        json.dump({'at': time.time(), 'grp': grp}, open(path, 'w'))
+    except Exception as e:
+        log('写补齐标记失败 %r' % (repr(e)[:60],))
+    return True
+
+
 def main():
     if not current_zone():
         log('没有待办大区，退出')
@@ -208,17 +273,31 @@ def main():
         tok = os.environ.get(TOK[owner], '').strip()
         sts.append(kernel_status(SLUG % (owner, grp, i, cap), tok))
     log('%s fleet(%d): %s' % (grp, len(shards), sts))
-    if any(s in ALIVE for s in sts):
-        log('fleet 活着，不动')
+    alive = [s for s in sts if s in ALIVE]
+    dead = [s for s in sts if s in DEAD]
+    done = [s for s in sts if s in DONE]
+    missing = [s for s in sts if s not in ALIVE and s not in DEAD and s not in DONE]
+    if len(alive) == len(sts):
+        log('fleet 满编（%d/%d 分片在跑），不动' % (len(alive), len(sts)))
         return 0
-    if not any(s in DEAD for s in sts):
-        log('fleet 既非活也非崩（可能已 COMPLETE 正常收官），不重启')
+    # 战区还有活吗？link 全证完 = 这个 grp 干完了，补分片也是空跑。
+    if not grp_work_left(grp):
+        log('%s 的 link 已全证完，fleet 不用补' % grp)
         return 0
+    if not dead and not missing:
+        log('fleet 全部 COMPLETE（%d 分片跑完），等 GH 线收尾' % len(done))
+        return 0
+    if dead:
+        log('fleet 有 %d 个死核（%s）→ 拉起' % (len(dead), ','.join(dead)))
+    else:
+        log('fleet 缺 %d 个分片（没推起来 / 探不到：%s）→ 补齐' % (len(missing), ','.join(missing[:4])))
+        if not topup_due(grp):
+            return 0
     if fleet_run_active():
         return 0
     if not dispatch_cooldown_ok():
         return 0
-    log('%s fleet 全灭 → 重新拉起 %d 分片（%d 核）' % (grp, len(shards), len(shards) * 4))
+    log('%s fleet 补齐 → 拉起 %d 分片（%d 核）' % (grp, len(shards), len(shards) * 4))
     dispatch_start(grp)
     try:
         os.makedirs(os.path.join(WD, 'state'), exist_ok=True)
