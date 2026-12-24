@@ -4,6 +4,7 @@
 import argparse, json, os, re, sys, time
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 from p2m_ci_api import g
 
 ap = argparse.ArgumentParser()
@@ -12,7 +13,7 @@ ap.add_argument('--part', default='part_3')
 ap.add_argument('--rounds', type=int, default=10)
 ap.add_argument('--pause', type=int, default=15)
 a = ap.parse_args()
-PRE = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (a.part, a.zone)
+PRE = ZSEG.prefix_full(a.part, a.zone)
 want = {}
 for rnd in range(a.rounds):
     for off in range(0, 1600, 100):

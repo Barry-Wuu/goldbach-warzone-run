@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 from p2m_ci_api import g
 
 
@@ -31,7 +32,7 @@ def main():
     ap.add_argument('--alt-kbase', type=int, default=20000)
     a = ap.parse_args()
 
-    pat = re.compile(r'range_1_' + a.part + r'_' + a.grp + r'_k(\d+)$')
+    pat = re.compile(re.escape(ZSEG.seg_for_part(a.part)) + '_' + a.part + '_' + a.grp + r'_k(\d+)$')
 
     def page(off):
         return g('/theorems?q=%s&limit=200&offset=%d&view=compact' % (a.grp, off))

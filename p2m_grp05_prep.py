@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 from p2m_ci_api import g, post
 
 # 参数化：GRP / BASE / PARENT_TID 可用环境变量覆盖（grp05 为默认值），
@@ -34,8 +35,8 @@ PART = os.environ.get('P2M_PART', 'part_3')
 BASE = int(os.environ.get('P2M_GRPBASE', '52160000'))
 GRPBASE = BASE          # natural_language() 沿用 grp04 的函数体，用这个名字
 PARENT_TID = os.environ.get('P2M_PARENT_TID', 'bb403646-228d-5a3c-9c0c-6a37a77cc3c4')
-PARENT_NAME = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s' % (PART, GRP)
-PREFIX = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
+PARENT_NAME = ZSEG.parent_full(PART, GRP)
+PREFIX = ZSEG.prefix_full(PART, GRP)
 PREAMBLE = 'import Definitions.Def_GoldbachSieve\nimport Mathlib.Algebra.Ring.Parity'
 TAGS = ['computational-number-theory', 'goldbach', 'richstein', 'sieve']
 # 层级参数：兼容模式 —— 优先用 p8_struct_<grp>.json（bootstrap 探测后写入），
@@ -71,7 +72,7 @@ SOURCE_TMPL = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, Math
                '1745-1749, https://doi.org/10.1096/S0025-5718-00-01290-4, Section 2 (the segmented '
                'sieve: every even n in a block is p + q with p a small prime and q a sieve survivor); '
                'contiguous block-range subgoal of the parent '
-               '`Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s')
+               '`%s')
 SOURCE = SOURCE_TMPL % (PART, GRP)
 
 
@@ -143,7 +144,7 @@ SOURCE_TMPL = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, Math
                '1745-1749, https://doi.org/10.1096/S0025-5718-00-01290-4, Section 2 (the segmented '
                'sieve: every even n in a block is p + q with p a small prime and q a sieve survivor); '
                'contiguous block-range subgoal of the parent '
-               '`Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s`')
+               '`%s`')
 SOURCE = SOURCE_TMPL % (PART, GRP)
 
 

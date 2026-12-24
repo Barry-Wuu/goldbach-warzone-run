@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 from p2m_ci_api import g
 
 
@@ -20,7 +21,7 @@ def main():
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     # 标签可能带字母后缀（幽灵预留名的 '<s>b' 变体），纯数字正则会漏
-    pat = re.compile(r'range_1_' + a.part + r'_' + a.grp + r'_s(\d+)([a-z]?)$')
+    pat = re.compile(re.escape(ZSEG.seg_for_part(a.part)) + '_' + a.part + '_' + a.grp + r'_s(\d+)([a-z]?)$')
 
     def page(off):
         return g('/theorems?q=%s&limit=200&offset=%d&view=compact' % (a.grp, off))

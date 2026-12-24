@@ -26,9 +26,11 @@
 另外：已被别人证完的区块由 p2m_block_search 的区块级守卫跳过（不重复证明），
 所以兼容模式下我们只补真正缺的那部分。
 """
-import json, os, re, urllib.parse
+import json, os, re, sys, urllib.parse
 
 WD = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 NS = 'Richstein2001'
 DEFAULT = {'nlink': 8, 'nchunk': 250, 'link_blocks': 5000, 'chunk': 20}
 
@@ -58,7 +60,7 @@ def load_struct(grp):
 def _find_link_tid(grp, part, suffix):
     """按**全名**精确找 link 节点（搜索索引会漏，必须全名校验）。"""
     from p2m_ci_api import g
-    nm = '%s.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_%s' % (NS, part, grp, suffix)
+    nm = ZSEG.parent_full(part, grp) + '_' + suffix
     short = nm.split('.', 1)[-1]
     parts = short.split('_')
     for q in ('_'.join(parts[-6:]), '_'.join(parts[-5:]), short):

@@ -12,10 +12,12 @@
 这样外部已证区间的 chunk 既不用证也不用派工，而我们 link 仍是干净的 2000 块区间，
 父归约连续覆盖不受影响。
 """
-import json, os, re, time
+import json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 WD = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 TTL = int(os.environ.get('P2M_EXT_SEG_TTL', '1200'))
 
 
@@ -38,7 +40,7 @@ def external_proved_segments(g, grp, part, grpbase, nlink, link_blocks, chunk,
                 return json.load(open(cp, encoding='utf-8'))
         except Exception:
             pass
-    prefix = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (part, grp)
+    prefix = ZSEG.prefix_full(part, grp)
     lo_all, hi_all = grpbase, grpbase + nlink * link_blocks
     nodes = {}
     if parent_tid:

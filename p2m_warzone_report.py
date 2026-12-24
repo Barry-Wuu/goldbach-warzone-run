@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 from p2m_ci_api import g
 
 
@@ -53,7 +54,7 @@ def main():
             n = sum(1 for k in bylink[link] if idx.get(k) == 'Proved')
             out.append('  link %s: %d/%d chunk 已证' % (link, n, len(bylink[link])))
     # link 层
-    pat = re.compile(r'range_1_' + args.part + r'_' + args.grp + r'_s(\d+)$')
+    pat = re.compile(re.escape(ZSEG.seg_for_part(args.part)) + '_' + args.part + '_' + args.grp + r'_s(\d+)$')
     tot = g('/theorems?q=%s&limit=200&offset=0&view=compact' % args.grp).get('total') or 0
 
     def page(off):

@@ -14,6 +14,7 @@ import argparse, json, os, re, sys, time, urllib.request, urllib.error
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 from p2m_ci_api import g, post, patch, token, active_children, active_entry
 
 REPO = 'Barry-Wuu/goldbach-warzone-run'
@@ -146,7 +147,7 @@ def link_children(tid):
 
 
 def prefix():
-    return 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (PART, GRP)
+    return ZSEG.prefix_full(PART, GRP)
 
 
 _BLOCK_IDX = {}

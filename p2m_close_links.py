@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 from p2m_ci_api import g, token
 
 BASE = 'https://prove2.me/api/v1'
@@ -33,7 +34,7 @@ def scan_links(grp, part):
     标签可能带字母后缀：官方名被 zone 计划预留成幽灵时，会另建 '<s>b' 变体
     （仓库先例 grp11_s01b / s03b / s04b），纯数字正则会漏掉它们。
     """
-    pat = re.compile(r'range_1_' + part + r'_' + grp + r'_s(\d+)([a-z]?)$')
+    pat = re.compile(re.escape(ZSEG.seg_for_part(part)) + '_' + part + '_' + grp + r'_s(\d+)([a-z]?)$')
     out = {}
     off = 0
     while off < 20000:
@@ -175,8 +176,8 @@ def main():
                     for (key, v), (lo, hi) in zip(pc, bs):
                         k = int(key.split('_k')[-1])
                         src_items.append((lo, hi,
-                                          '%s.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_k%04d'
-                                          % (P, a.part, a.grp, k), v['tid']))
+                                          '%s.%s_k%04d'
+                                          % (P, ZSEG.parent_short(a.part, a.grp), k), v['tid']))
         if not src_items:
             stat['wait' if ch or bylink.get(s) else 'nochunks'] += 1
             continue

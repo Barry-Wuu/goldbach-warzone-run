@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 WD = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WD)
+import p2m_zone_seg as ZSEG
 from p2m_ci_api import g
 
 CHUNK = 20
@@ -47,7 +48,7 @@ def main():
     ap.add_argument('--created-file', default='')
     a = ap.parse_args()
     Z, BASE = a.zone, a.base
-    PRE = 'Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_1_%s_%s_' % (a.part, Z)
+    PRE = ZSEG.prefix_full(a.part, Z)
     ids, links = {}, {}
 
     # 1) link 名册（本地已有：p2m_zone_links.py 产出）
