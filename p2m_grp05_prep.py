@@ -73,7 +73,7 @@ SOURCE_TMPL = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, Math
                'sieve: every even n in a block is p + q with p a small prime and q a sieve survivor); '
                'contiguous block-range subgoal of the parent '
                '`%s')
-SOURCE = SOURCE_TMPL % (PART, GRP)
+SOURCE = SOURCE_TMPL % PARENT_NAME
 
 
 def log(*a):
@@ -145,7 +145,7 @@ SOURCE_TMPL = ('J. Richstein, Verifying the Goldbach conjecture up to 4e14, Math
                'sieve: every even n in a block is p + q with p a small prime and q a sieve survivor); '
                'contiguous block-range subgoal of the parent '
                '`%s`')
-SOURCE = SOURCE_TMPL % (PART, GRP)
+SOURCE = SOURCE_TMPL % PARENT_NAME
 
 
 def link_prob(s, suffix=''):
