@@ -177,6 +177,12 @@ jobs:
                       continue
                   env = os.environ.copy()
                   env['KAGGLE_API_TOKEN'] = os.environ[tok[owner]]
+                  # 先清掉残留的 selftest 内核：它占着该账号唯一的并发名额，
+                  # 会让这个账号的 worker 根本推不上去（2026-12-25 实测）。
+                  _st = '%s/%s-%s-cert-worker-selftest-s0o1' % (owner, '${{ inputs.tag }}', '${{ inputs.grp }}')
+                  subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'delete', '-y', _st],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 env=env, timeout=90)
                   for x in shards:
                       i = x['shard']
                       if i in done:
