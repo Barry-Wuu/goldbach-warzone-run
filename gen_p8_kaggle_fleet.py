@@ -253,11 +253,22 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base, owner='w
     # 父节点一旦 Proved（本 grp 收官），worker 自停，释放 Kaggle 的 5 个 batch CPU 会话名额。
     # 2026-12-23 实测：grp01 的 worker 收官后仍 RUNNING 11h，把名额占满，下一个 grp 的 push 被拒。
     if not parent_tid:
-        try:
-            _parents = json.load(open(os.path.join(WD, 'part8_grp_parents.json')))
-            parent_tid = _parents.get(grp, {}).get('tid', '')
-        except Exception:
-            parent_tid = ''
+        # 按 tag 找对应 part 的父节点表（p11 -> part11_grp_parents.json）。
+        # 原来写死 part8_grp_parents.json：p11 的 worker 会盯着 p8 的 grp04 父节点
+        # （早已 Proved），「父证自停」机制形同虚设 —— worker 一直 RUNNING 占着
+        # Kaggle 名额，等下一 grp 推 worker 时撞上限。
+        cand = []
+        if tag[1:].isdigit():
+            cand.append('part%s_grp_parents.json' % tag[1:])
+        cand.append('part8_grp_parents.json')
+        for _f in cand:
+            try:
+                _parents = json.load(open(os.path.join(WD, _f)))
+                parent_tid = _parents.get(grp, {}).get('tid', '')
+                if parent_tid:
+                    break
+            except Exception:
+                continue
     _pl = ("keys = [k for k in _all_keys if (sum(ord(c) for c in k) % KAGGLE_NSHARD) == KAGGLE_SHARD]")
     c4 = c4.replace(
         _pl,
