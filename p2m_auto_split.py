@@ -203,7 +203,11 @@ def failed_hole_chunks(max_runs=10):
         for j in jobs:
             if j.get('conclusion') != 'failure' or not j['name'].startswith('chunk'):
                 continue
-            m0 = re.search(r'%s_k(\d+[a-z]?)' % re.escape(GRP), j['name'])
+            # 2026-12-25 修：半节点的 key 带 _hN 后缀（grp05_k0391b_h1）。
+            # 原来正则只吃 '\d+[a-z]?'，把 '_h1' 丢了 -> key 变成 'grp05_k0391b'，
+            # ensure_split 走不到 '_h' 分支，半节点就永远升不到 ext5/ext7，
+            # 一直卡在覆盖洞上（k0391b_h1 实测卡在这里）。
+            m0 = re.search(r'%s_k(\d+[a-z]?(?:_h\d+)?)' % re.escape(GRP), j['name'])
             if not m0:
                 continue
             key = '%s_k' % GRP + m0.group(1)
