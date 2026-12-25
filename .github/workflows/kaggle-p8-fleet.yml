@@ -237,27 +237,47 @@ jobs:
             git config user.name 'prove2me-bot'
             git config user.email 'bot@prove2me.local'
             git add "$f"
+            git add "kaggle_fleet/${{ inputs.tag }}_${{ inputs.grp }}_manifest.json" || true
             git diff --staged --quiet || (git commit -m "chore(kaggle-p8): launch dynamic-shard fleet for ${{ inputs.grp }}" && (git pull --rebase --autostash || true) && (git push || echo 'push failed (non-fatal)'))
           fi
 
-      - name: Diagnose worker failures (kernel logs + raw API)
+      - name: Diagnose worker failures (kernel status + 内核输出)
         if: ${{ inputs.action == 'diag' }}
         env:
           KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
           KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
           KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
         run: |
+          # 不依赖 kaggle_fleet/<tag>_<grp>_manifest.json —— 那个文件从来没进过仓库，
+          # 2026-12-25 实测 diag 直接 FileNotFoundError 崩掉，诊断能力形同虚设。
+          # 这里按 account_caps.json 现场算分片归属，slug 规则与 gen_p8_kaggle_fleet.py 一致。
           python3 - <<'PY'
           import json, os, subprocess, sys
-          m = json.load(open('kaggle_fleet/${{ inputs.tag }}_${{ inputs.grp }}_manifest.json'))
+          caps = json.load(open('kaggle_fleet/account_caps.json'))['accounts']
           tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
-          for x in m['shards']:
-              env = os.environ.copy()
-              env['KAGGLE_API_TOKEN'] = os.environ[tok[x['owner']]]
-              print('===== s%-2d %s =====' % (x['shard'], x['slug']))
-              r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', x['slug']],
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=90)
-              print(r.stdout.decode('utf-8', 'replace').strip()[-300:])
+          order = ['wubarry', 'barrywuqq0', 'barrywuqq1']
+          grp = '${{ inputs.grp }}'
+          tag = '${{ inputs.tag }}'
+          s = 0
+          for a in order:
+              cap = int(caps.get(a, 0))
+              for _ in range(cap):
+                  slug = '%s/%s-%s-cert-worker-s%do%d' % (a, tag, grp, s, cap)
+                  env = os.environ.copy()
+                  env['KAGGLE_API_TOKEN'] = os.environ[tok[a]]
+                  print('===== s%-2d %s =====' % (s, slug), flush=True)
+                  r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', slug],
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=90)
+                  print(r.stdout.decode('utf-8', 'replace').strip()[-300:], flush=True)
+                  try:
+                      r2 = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'output', slug],
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=240)
+                      out = r2.stdout.decode('utf-8', 'replace').strip().splitlines()
+                      for line in out[-30:]:
+                          print('    ' + line[:180], flush=True)
+                  except Exception as e:
+                      print('    取内核输出失败 %r' % (repr(e)[:80],), flush=True)
+                  s += 1
           PY
 
       - name: Status
