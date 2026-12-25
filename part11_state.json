@@ -26,9 +26,10 @@
   "grp24",
   "grp25"
  ],
- "active": "grp02",
+ "active": "grp03",
  "done": [
-  "grp01"
+  "grp01",
+  "grp02"
  ],
- "updated": "2026-12-24 19:54:46"
+ "updated": "2026-12-25 00:52:44"
 }
