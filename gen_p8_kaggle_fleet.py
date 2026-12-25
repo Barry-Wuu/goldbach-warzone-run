@@ -59,10 +59,14 @@ FILES = [
     'p2m_pack_tight23.py', 'p2m_gen.py', 'p2m_gen_fast.py', 'p2m_fastfactor.py',
     'emit_cover20_tight_ext2.py', 'emit_cover20_tight_ext3.py',
     'emit_cover20_tight_ext4.py', 'emit_cover20_tight_ext5.py',
-    'emit_cover20_tight_ext6.py',
+    'emit_cover20_tight_ext6.py', 'emit_cover20_tight_ext7.py',
+    # emit_cover20_tight_idx.py 是 ext2..ext6 的公共依赖（它们用 runpy 调它）。
+    # 2026-12-25 实测：漏了它，worker 会**算完 224 秒证书之后**才崩，一个证明都没交，
+    # 7 个内核（28 核）空转 4.5 小时零产出。emit_cover20_tight.py 是 ext1 基座，一并带上。
+    'emit_cover20_tight_idx.py', 'emit_cover20_tight.py',
     'verify_sol.py', 'p2m_block_search.py',
     'p2m_tpl_ext2.lean', 'p2m_tpl_ext3.lean', 'p2m_tpl_ext4.lean',
-    'p2m_tpl_ext5.lean', 'p2m_tpl_ext6.lean',
+    'p2m_tpl_ext5.lean', 'p2m_tpl_ext6.lean', 'p2m_tpl_ext7.lean',
     # 下面两项按 grp 填（block_index 为可选，见 OPTIONAL）
     '@@PLAN@@', '@@LINKS@@',
 ]
@@ -124,7 +128,15 @@ for n in OPTIONAL:
 _pn = [f for f in FILES if f.startswith('chunk_plan')][0]
 _plan = json.load(open(_pn))
 assert len([k for k in _plan if not k.startswith('__')]) == 2000, 'chunk plan 不是 2000 条'
-print('all files ready in', WD, '| plan =', _pn)
+# 依赖自检：缺文件要在开跑前就炸，别等算完几百秒证书才崩。
+# 2026-12-25 实测教训：worker 缺 emit_cover20_tight_idx.py，
+# ext6 的 runpy 调用 FileNotFoundError -> 7 个内核静默空转 4.5 小时零产出。
+_DEP = (['emit_cover20_tight.py', 'emit_cover20_tight_idx.py']
+        + ['emit_cover20_tight_ext' + str(i) + '.py' for i in range(2, 8)]
+        + ['p2m_tpl_ext' + str(i) + '.lean' for i in range(2, 8)])
+_miss = [n for n in _DEP if not os.path.exists(os.path.join(WD, n))]
+assert not _miss, '缺少模板/emit 文件: ' + repr(_miss)
+print('all files ready in', WD, '| plan =', _pn, '| dep ok', len(_DEP))
 '''
 
 tpl = json.load(open(os.path.join(WD, 'kaggle_worker_grp05.ipynb')))
@@ -194,6 +206,24 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base, owner='w
                     "P2M_DEF_IMPORT_FW='RSFrame_lib', P2M_RUN5='1'" % links)
     c4 = c4.replace("P2M_BLOCK_INDEX='block_index_grp05.json'",
                     "P2M_BLOCK_INDEX='%s'" % index)
+    # 连续失败熔断：chunk 一直跑不通时（缺模板、证书算不出等），别把 28 核无限重试下去。
+    # 2026-12-25 实测：worker 缺 emit_cover20_tight_idx.py，每个 chunk 算完 224 秒证书
+    # 才崩，一个证明都没交，7 个内核空转 4.5 小时 —— 必须让它**大声失败**而不是静默烧核。
+    c4 = c4.replace(
+        "def worker():",
+        "MAX_CONSEC_FAIL = 5\n_consec_fail = [0]\n\n\ndef worker():")
+    c4 = c4.replace(
+        "            k, rc, ok, tail = run_chunk(key)\n",
+        "            k, rc, ok, tail = run_chunk(key)\n"
+        "            if not ok or rc != 0:\n"
+        "                _consec_fail[0] += 1\n"
+        "                log('CONSEC-FAIL ' + str(int(str(k).split('_k')[-1])) + ' 连续失败 ' + str(_consec_fail[0]) + ' 次 -> ' + tail[:80])\n"
+        "                if _consec_fail[0] >= MAX_CONSEC_FAIL:\n"
+        "                    log('连续失败达上限，停止内核（避免空转烧核）')\n"
+        "                    _stop.set()\n"
+        "                    break\n"
+        "            else:\n"
+        "                _consec_fail[0] = 0\n")
     # 父节点一旦 Proved（本 grp 收官），worker 自停，释放 Kaggle 的 5 个 batch CPU 会话名额。
     # 2026-12-23 实测：grp01 的 worker 收官后仍 RUNNING 11h，把名额占满，下一个 grp 的 push 被拒。
     if not parent_tid:
