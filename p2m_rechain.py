@@ -170,7 +170,19 @@ def main():
     if not wf:
         log('P2M_WORKFLOW 未设置——跳过 dispatch（不再默认续跑 grp19）')
         return 0
-    if not dispatch(wf, {'max_chunks': os.environ.get('P2M_MAX_CHUNKS', '12')}):
+    inputs = {'max_chunks': os.environ.get('P2M_MAX_CHUNKS', '12')}
+    # 方案 B：把并行窗口（prep_next）预取好的矩阵带给下一轮，
+    # 下一轮就���用在关键路径上重做区块索引刷新 + dispatch。
+    nxt = os.environ.get('P2M_PLAN_NEXT', '').strip() or os.path.join(WD, 'next', 'plan_run.json')
+    try:
+        d = json.load(open(nxt, encoding='utf-8'))
+        m = d.get('matrix') or []
+        if m:
+            inputs['pref_matrix'] = json.dumps(m, separators=(',', ':'))
+            log('带上预取矩阵 %d 项（%d 字节）' % (len(m), len(inputs['pref_matrix'])))
+    except Exception as e:
+        log('没有可用的预取矩阵（%r）-> 下一轮走完整准备段' % (repr(e)[:80],))
+    if not dispatch(wf, inputs):
         return 1
     log('chained next run of %s (remaining %d)' % (wf, n))
     # 舰队看门狗心跳：GitHub 的 cron 在本仓库从不触发（事件统计 0），
