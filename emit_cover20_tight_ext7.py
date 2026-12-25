@@ -146,8 +146,8 @@ out.append('  intro n hn1 hn2 hn3')
 # 去点扁平（平台实测 ACCEPTED）：by_cases 链去掉 bullet，全部 2 空格同级。
 for i, P in enumerate(blocks):
     start, end, pe, pos0 = P['start'], P['end'], P['pe'], P['pos0']
-    fin = ('exact blockOK_cov _ _ _ _ (by norm_num) B%d'
-           ' n (by omega) (by omega) hn3' % i)
+    fin = ('exact blockOK_cov _ _ _ _ (by norm_num) D%d B%d'
+           ' n (by omega) (by omega) hn3' % (i, i))
     if i < NB - 1:
         out.append('  by_cases hb%d : n < %d' % (i, end))
     out.append('  ' + fin)
