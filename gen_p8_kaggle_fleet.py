@@ -192,11 +192,37 @@ def build(grp, shard, nshard, out_dir, slug_prefix, title_prefix, base, owner='w
         "        added = 0\n"
         "        for k, st in zip(keys, stats):",
         "        with _lock:\n"
-        "            pend = [k for k in keys if k not in _submitted and k not in _done]\n"
+        "            pend = [k for k in keys if k not in _submitted and k not in _done\n"
+        "                    and k not in _inflight]\n"
         "        with TPE(6) as ex:\n"
         "            stats = list(ex.map(lambda k: node_status(_pi[k]['tid']), pend))\n"
         "        added = 0\n"
         "        for k, st in zip(pend, stats):")
+    # 2026-12-25 修（fleet 零产出根因）：fleet 必须**倒着**做，且只抢真正空着的 chunk。
+    # 实测：fleet 与 GH 线抢同一条队列（都从 k0001 往前推），但 fleet 算一张证书要 250 秒、
+    # GH 线 20 路只要 85 秒 —— fleet 每次算完回头一看节点已被证掉
+    # （'node proved by another session mid-flight -> done'），28 核全程零产出。
+    #   1) key 改成 b0 降序：fleet 从 s08 尾部往回做，与 GH 线迎面错开，
+    #      只在中间一个 link 附近交汇，重复劳动从 2000 块降到几十块。
+    #   2) 只接 'Open'：'PENDING' 说明别的 worker 已在飞，别抢。
+    #   3) 扫描把已在队列/在跑的 key 也排除：稳态下几乎不发请求，
+    #      不再拿平台 8~10 req/s 的额度去换零信息。
+    c4 = c4.replace(
+        "_all_keys = sorted(_pi, key=lambda k: _pi[k]['b0'])",
+        "_all_keys = sorted(_pi, key=lambda k: -_pi[k]['b0'])")
+    c4 = c4.replace(
+        "        for k, st in zip(pend, stats):\n"
+        "            if st == 'Proved':\n"
+        "                with _lock:\n"
+        "                    _done.add(k)\n"
+        "                continue\n",
+        "        for k, st in zip(pend, stats):\n"
+        "            if st == 'Proved':\n"
+        "                with _lock:\n"
+        "                    _done.add(k)\n"
+        "                continue\n"
+        "            if st == 'PENDING':\n"
+        "                continue\n")
     c4 = c4.replace(
         "threading.Thread(target=scan_loop, daemon=True).start()",
         "time.sleep(KAGGLE_SHARD * 8 + 3)\nthreading.Thread(target=scan_loop, daemon=True).start()")
