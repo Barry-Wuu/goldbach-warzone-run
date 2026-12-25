@@ -50,8 +50,8 @@ def patch_cell1(c1):
     for ln in c1.splitlines(keepends=True):
         s = ln.strip()
         if s.startswith('for n in FILES:'):
-            out.extend(PROBE_HELPER)
-            out.extend(NEW_LOOP)
+            out.extend(x + chr(10) for x in PROBE_HELPER)
+            out.extend(x + chr(10) for x in NEW_LOOP)
             continue
         if s.startswith('dl = 45 * 60'):
             continue
