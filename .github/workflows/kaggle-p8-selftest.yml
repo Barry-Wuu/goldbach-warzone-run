@@ -1,8 +1,8 @@
 name: kaggle-p8-selftest
 
 # 一次性诊断内核：用 worker 模板造一个 budget 很短的 Kaggle 内核，跑完把日志 dump 出来。
-# 线上 fleet 内核在 RUNNING 时拿不到输出（kaggle kernels output 只取已结束的 run），
-# 卡住就是黑盒 —— 这个 selftest 专门用来在几分钟内看清 worker 卡在哪一步。
+# mode=push：删同名 worker -> 造短命内核 -> 推 -> 等 -> 下载输出（含内核运行日志 .log 与 probe.log）
+# mode=dump：只下载某个已存在内核的输出（内核跑完了但工作流等超时时的补刀）
 on:
   workflow_dispatch:
     inputs:
@@ -22,11 +22,21 @@ on:
         description: '用哪个账号（会占掉它的一个并发名额）'
         required: false
         default: 'barrywuqq1'
+      mode:
+        description: push=重造并跑；dump=只下载已存在内核的输出
+        required: false
+        default: 'push'
+        type: choice
+        options: [push, dump]
+      slug:
+        description: 'dump 模式要取的内核 slug（不含 owner 前缀可留空，按 owner+tag+grp 拼）'
+        required: false
+        default: ''
 
 jobs:
   selftest:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -40,6 +50,7 @@ jobs:
         run: pip install kaggle six
 
       - name: Free one Kaggle slot on the target account
+        if: ${{ inputs.mode == 'push' }}
         env:
           KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
           KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
@@ -53,15 +64,15 @@ jobs:
           tag = '${{ inputs.tag }}'
           env = os.environ.copy()
           env['KAGGLE_API_TOKEN'] = os.environ[tok[owner]]
-          # 删掉该账号在本格上的既有 worker（selftest 要独占一个并发名额）
           for slug in ('%s/%s-%s-cert-worker-s6o1' % (owner, tag, grp),
-                       '%s/%s-%s-cert-worker-selftest' % (owner, tag, grp)):
+                       '%s/%s-%s-cert-worker-selftest-s0o1' % (owner, tag, grp)):
               r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'delete', '-y', slug],
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=120)
-              print('delete', slug, '->', r.returncode, r.stdout.decode('utf-8','replace')[-160:], flush=True)
+              print('delete', slug, '->', r.returncode, r.stdout.decode('utf-8','replace')[-120:], flush=True)
           PY
 
       - name: Build / push / wait / dump
+        if: ${{ inputs.mode == 'push' }}
         env:
           KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
           KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
@@ -69,4 +80,31 @@ jobs:
           P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
         run: |
           python3 p2m_fleet_selftest.py --grp '${{ inputs.grp }}' --tag '${{ inputs.tag }}' \
-            --budget '${{ inputs.budget }}' --owner '${{ inputs.owner }}'
+            --budget '${{ inputs.budget }}' --owner '${{ inputs.owner }}' --wait 3000
+
+      - name: Dump existing kernel output
+        if: ${{ inputs.mode == 'dump' }}
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess, sys
+          owner = '${{ inputs.owner }}'
+          tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
+          slug = '${{ inputs.slug }}' or ('%s/%s-${{ inputs.grp }}-cert-worker-selftest-s0o1' % (owner, '${{ inputs.tag }}'))
+          env = os.environ.copy()
+          env['KAGGLE_API_TOKEN'] = os.environ[tok[owner]]
+          print('dump', slug, flush=True)
+          os.makedirs('kaggle_out_selftest', exist_ok=True)
+          r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'output', slug, '-p', 'kaggle_out_selftest'],
+                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
+          print(r.stdout.decode('utf-8', 'replace')[-2000:])
+          for root, _d, files in os.walk('kaggle_out_selftest'):
+              for f in sorted(files):
+                  p = os.path.join(root, f)
+                  body = open(p, encoding='utf-8', errors='replace').read()
+                  print('===== FILE %s (%d bytes) =====' % (f, len(body)))
+                  print(body[-14000:])
+          PY

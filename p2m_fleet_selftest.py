@@ -154,6 +154,7 @@ def main():
     ap.add_argument('--slug', default='')
     ap.add_argument('--out', default='')
     ap.add_argument('--parent-tid', default='')
+    ap.add_argument('--wait', type=int, default=0)
     args = ap.parse_args()
     owner = args.owner
     slug = args.slug or ('%s/%s-%s-cert-worker-selftest' % (owner, args.tag, args.grp))
@@ -176,7 +177,7 @@ def main():
     if r.returncode != 0:
         raise SystemExit('push failed rc=%d' % r.returncode)
     t0 = time.time()
-    while time.time() - t0 < args.budget + 900:
+    while time.time() - t0 < (args.wait or (args.budget + 900)):
         s = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'status', slug],
                            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
         txt = s.stdout.decode('utf-8', 'replace').strip()
