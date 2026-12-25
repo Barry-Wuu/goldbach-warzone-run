@@ -58,6 +58,53 @@ def log(*a):
     print('[sweep %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
 
 
+def load_split_registry():
+    """读拆块登记表：按 part 优先取文件，且每条都用 b0 对账。
+
+    2026-12-25 修（part_11/grp05）：原来只读 split_chunks_<grp>.json 且**不校验 b0**，
+    于是别的 part 留下的旧登记表会把本战区**同号** chunk 误判成「已拆成半节点」
+    而永远跳过派工。实测：part_3 留下的 split_chunks_grp05.json（b0 5216xxxx）
+    里有 14/82/504/592/684/720，正好是 part_11 grp05 里 6 个出洞块（b0 6016xxxx）
+    —— 这 6 块一条工都没派过，link 永远收不了口。
+    现在：优先 split_chunks_<grp>p<part#>.json，再退回旧名；每条按 b0 对账，
+    对不上（别的 part 的残留）一律忽略。
+    """
+    pt = PART.replace('part_', 'p')
+    cands = []
+    if os.environ.get('P2M_SPLIT_FILE'):
+        cands.append(os.environ['P2M_SPLIT_FILE'])
+    cands.append('split_chunks_%s%s.json' % (GRP, pt))
+    cands.append('split_chunks_%s.json' % GRP)
+    for nm in cands:
+        p = os.path.join(WD, nm)
+        try:
+            d = json.load(open(p, encoding='utf-8'))
+        except Exception:
+            continue
+        if not d:
+            continue
+        good = {}
+        for k, ent in d.items():
+            try:
+                n = int(str(k).rstrip('b'))
+            except Exception:
+                continue
+            want = GRPBASE + (n - 1) * CHUNK
+            try:
+                got = int(ent.get('b0') or 0)
+            except Exception:
+                got = 0
+            if got != want:
+                log('split 表 %s 的 k%s b0=%d 与本战区应有 %d 不符（别的 part 的残留），忽略'
+                    % (nm, k, got, want))
+                continue
+            good[str(k)] = ent
+        if good:
+            log('split 表: %s（有效 %d / 共 %d 条）' % (nm, len(good), len(d)))
+            return good
+    return {}
+
+
 def chunk_statuses(links, ids):
     """用 link 的 decomposition 拿 chunk 的状态与 theorem_id（少请求）。
 
@@ -313,10 +360,7 @@ def main():
         log('避让中（别的 worker 认领）：%s' % sorted(claimed))
 
     # 拆块登记（出洞的 chunk -> 两个 10 块半节点）
-    try:
-        split_reg = json.load(open(SPLIT, encoding='utf-8')) if os.path.exists(SPLIT) else {}
-    except Exception:
-        split_reg = {}
+    split_reg = load_split_registry()
     if not split_reg:
         log('拆块登记为空或读不到：%s' % SPLIT)
     split_chunks = set(int(x) for x in split_reg.keys() if str(x).isdigit())

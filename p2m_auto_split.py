@@ -76,6 +76,27 @@ REG = os.path.join(WD, 'split_chunks_%s.json' % ZONE)
 PLAN = os.path.join(WD, PLAN_NAME)
 
 
+def plan_grp_prefix():
+    """战区 chunk key 的前缀（'grp05'）—— 与文件作用域名 ZONE（'grp05p11'）不是一回事。
+
+    2026-12-25 修：原来用 ZONE 去匹配 CI 的 chunk job 名（'chunk (grp05_k0391, ...)'），
+    正则 'grp05p11_k(\d+)' 永远匹配不上，于是出洞自愈在 part_11 从来没触发过
+    （每轮 sweep 都打「扫描到出洞 chunk: 无」），k0391 就一直卡在覆盖洞上。
+    现在从 plan 的 key 反推前缀（最稳），拿不到再用 P2M_GRP 兜底。
+    """
+    try:
+        d = json.load(open(PLAN, encoding='utf-8'))
+    except Exception:
+        d = {}
+    for k in d:
+        if '_k' in k:
+            return k.rsplit('_k', 1)[0]
+    return os.environ.get('P2M_GRP', '').strip() or ZONE
+
+
+GRP = plan_grp_prefix()
+
+
 def log(*a):
     print('[autosplit %s]' % time.strftime('%H:%M:%S'), *a, flush=True)
 
@@ -182,10 +203,10 @@ def failed_hole_chunks(max_runs=10):
         for j in jobs:
             if j.get('conclusion') != 'failure' or not j['name'].startswith('chunk'):
                 continue
-            m0 = re.search(r'%s_k(\d+[a-z]?)' % ZONE, j['name'])
+            m0 = re.search(r'%s_k(\d+[a-z]?)' % re.escape(GRP), j['name'])
             if not m0:
                 continue
-            key = '%s_k' % ZONE + m0.group(1)
+            key = '%s_k' % GRP + m0.group(1)
             if key in out:
                 continue
             logtxt = subprocess.run(
@@ -204,10 +225,12 @@ def register(kn, halves, plan, reg):
     reg[str(kn)] = {'b0': b0, 'halves': halves}
     json.dump(reg, open(REG, 'w', encoding='utf-8'), indent=1, sort_keys=True)
     for i, h in enumerate(halves):
-        plan['%s_k%04db_h%d' % (ZONE, kn, i + 1)] = {
+        plan['%s_k%04db_h%d' % (GRP, kn, i + 1)] = {
             'tid': h['tid'], 'b0': h['b0'], 'nb': 10,
             'fok': '5988285455', 'emit': 'emit_cover20_tight_ext4.py',
-            'link': 's%02d' % ((kn - 1) // 25 + 1), 'name': h['name']}
+            # link 用本战区每 link 的 chunk 数（part_11 grp05 = 250；
+            # 写死 25 会把半节点挂到错的 link 上，link 归约就接不上）
+            'link': 's%02d' % ((kn - 1) // PREPM.NCHUNK + 1), 'name': h['name']}
     json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
     push('split_chunks_%s.json' % ZONE, 'chore(%s): 自动拆块 %d（CI 覆盖洞）' % (ZONE, kn))
     push(PLAN_NAME, 'chore(%s): plan 纳入 %d 的半块任务' % (ZONE, kn))
@@ -350,11 +373,16 @@ def main():
     ap.add_argument('--loop', type=int, default=0, help='常驻轮询间隔秒（0 = 只跑一轮）')
     ap.add_argument('--runs', type=int, default=10)
     a = ap.parse_args()
+    budget = int(os.environ.get('P2M_AUTOSPLIT_BUDGET', '900'))
+    deadline = time.time() + budget
     while True:
         try:
             holes = failed_hole_chunks(a.runs)
             log('扫描到出洞 chunk: %s' % (sorted(holes) or '无'))
             for key in sorted(holes):
+                if time.time() > deadline:
+                    log('本轮时间预算 %ds 用尽，剩下的洞下一轮再处理' % budget)
+                    break
                 ensure_split(key)
         except Exception as e:
             log('轮询出错: %r' % (e,))
