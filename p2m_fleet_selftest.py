@@ -159,8 +159,12 @@ def main():
     slug = args.slug or ('%s/%s-%s-cert-worker-selftest' % (owner, args.tag, args.grp))
     out_dir = args.out or ('/tmp/selftest_%s_%s' % (args.tag, args.grp))
     os.makedirs(out_dir, exist_ok=True)
-    nb = build_selftest(args.grp, args.tag, args.budget, out_dir, slug, owner,
+    # G.build 期望的 slug_prefix 不带 owner（它自己拼 '%s/%s-s%do%d'）
+    prefix = slug.split('/')[-1]
+    real_slug = '%s/%s-s0o1' % (owner, prefix)
+    nb = build_selftest(args.grp, args.tag, args.budget, out_dir, prefix, owner,
                         parent_tid=args.parent_tid)
+    slug = real_slug
     print('built', nb, '->', slug)
     env = dict(os.environ)
     tok_env = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0',
