@@ -1,0 +1,72 @@
+name: kaggle-p8-selftest
+
+# 一次性诊断内核：用 worker 模板造一个 budget 很短的 Kaggle 内核，跑完把日志 dump 出来。
+# 线上 fleet 内核在 RUNNING 时拿不到输出（kaggle kernels output 只取已结束的 run），
+# 卡住就是黑盒 —— 这个 selftest 专门用来在几分钟内看清 worker 卡在哪一步。
+on:
+  workflow_dispatch:
+    inputs:
+      grp:
+        description: '目标 grp'
+        required: false
+        default: 'grp04'
+      tag:
+        description: '战区 tag'
+        required: false
+        default: 'p11'
+      budget:
+        description: '内核自跑多少秒后结束'
+        required: false
+        default: '600'
+      owner:
+        description: '用哪个账号（会占掉它的一个并发名额）'
+        required: false
+        default: 'barrywuqq1'
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install kaggle CLI
+        run: pip install kaggle six
+
+      - name: Free one Kaggle slot on the target account
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess, sys
+          owner = '${{ inputs.owner }}'
+          tok = {'wubarry': 'KAGGLE_TOKEN', 'barrywuqq0': 'KAGGLE_TOKEN_0', 'barrywuqq1': 'KAGGLE_TOKEN_1'}
+          grp = '${{ inputs.grp }}'
+          tag = '${{ inputs.tag }}'
+          env = os.environ.copy()
+          env['KAGGLE_API_TOKEN'] = os.environ[tok[owner]]
+          # 删掉该账号在本格上的既有 worker（selftest 要独占一个并发名额）
+          for slug in ('%s/%s-%s-cert-worker-s6o1' % (owner, tag, grp),
+                       '%s/%s-%s-cert-worker-selftest' % (owner, tag, grp)):
+              r = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'delete', '-y', slug],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=120)
+              print('delete', slug, '->', r.returncode, r.stdout.decode('utf-8','replace')[-160:], flush=True)
+          PY
+
+      - name: Build / push / wait / dump
+        env:
+          KAGGLE_TOKEN: ${{ secrets.KAGGLE_TOKEN }}
+          KAGGLE_TOKEN_0: ${{ secrets.KAGGLE_TOKEN_0 }}
+          KAGGLE_TOKEN_1: ${{ secrets.KAGGLE_TOKEN_1 }}
+          P2M_API_KEY: ${{ secrets.P2M_API_KEY }}
+        run: |
+          python3 p2m_fleet_selftest.py --grp '${{ inputs.grp }}' --tag '${{ inputs.tag }}' \
+            --budget '${{ inputs.budget }}' --owner '${{ inputs.owner }}'
