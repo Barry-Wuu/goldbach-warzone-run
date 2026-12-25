@@ -184,11 +184,23 @@ def main():
         if 'RUNNING' not in txt and 'QUEUED' not in txt and 'PENDING' not in txt:
             break
         time.sleep(30)
-    o = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'output', slug],
+    dl = os.path.join(os.getcwd(), 'kaggle_out_selftest')
+    os.makedirs(dl, exist_ok=True)
+    o = subprocess.run([sys.executable, '-m', 'kaggle', 'kernels', 'output', slug, '-p', dl],
                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
     out = o.stdout.decode('utf-8', 'replace')
-    print('===== SELFTEST OUTPUT (%d bytes) =====' % len(out))
-    print(out[-20000:])
+    print('===== SELFTEST CLI OUTPUT =====')
+    print(out[-3000:])
+    # kaggle kernels output 会把内核的运行日志也落成 .log 文件；这就是我们真正要的东西
+    for root, _dirs, files in os.walk(dl):
+        for f in sorted(files):
+            p = os.path.join(root, f)
+            try:
+                body = open(p, encoding='utf-8', errors='replace').read()
+            except Exception as e:
+                body = 'READ FAIL %r' % e
+            print('===== FILE %s (%d bytes) =====' % (f, len(body)))
+            print(body[-14000:])
 
 
 if __name__ == '__main__':
