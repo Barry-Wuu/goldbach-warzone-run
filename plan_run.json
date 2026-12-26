@@ -1,4 +1,19 @@
 {
- "matrix": [],
- "plan": {}
+ "matrix": [
+  {
+   "key": "grp07_k0192b_h1",
+   "tid": "309f6763-93b8-5c64-89e6-8265bb7ea6da",
+   "b0": 60243820,
+   "nb": 10,
+   "fok": "5988283455",
+   "emit": "emit_cover20_tight_ext4.py",
+   "import_fw": ""
+  }
+ ],
+ "plan": {
+  "grp07_k0192b_h1": {
+   "tid": "309f6763-93b8-5c64-89e6-8265bb7ea6da",
+   "b0": 60243820
+  }
+ }
 }
