@@ -1,0 +1,19 @@
+{
+ "192": {
+  "b0": 60243820,
+  "halves": [
+   {
+    "b0": 60243820,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp07_k0192b_h1",
+    "nb": 10,
+    "tid": "309f6763-93b8-5c64-89e6-8265bb7ea6da"
+   },
+   {
+    "b0": 60243830,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp07_k0192b_h2",
+    "nb": 10,
+    "tid": "f71ec7fd-d8da-54f7-9fb3-cf94d82d1147"
+   }
+  ]
+ }
+}
