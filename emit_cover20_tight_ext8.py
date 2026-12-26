@@ -85,6 +85,14 @@ new_seg = '''      (stepOK start pos M (Nat.land G 8191) (Nat.sub (Nat.add pos (
           (Nat.shiftRight (Nat.shiftRight G 39) (Nat.mul 19 (Nat.land (Nat.shiftRight G 14) 3)) :: l) f)'''
 assert old_seg in framework
 framework = framework.replace(old_seg, new_seg, 1)
+# 框架整体括号必须配平（注释已剥离，余额应为 0）。
+# 2026-12-26 实测踩坑：ext7 模板的 fpool cond 链多一个右括号（8 开 9 闭），
+# ext8 由它生成因而原样继承 -> 平台核验报「line 211: unexpected token ')'」，
+# 每个 ext8 提交都 CE。生成器里那套「与源模板余额相同」是相对检查，
+# 源模板自己就坏时抓不到，所以在 emit 侧再加一道绝对检查。
+_bal = framework.count('(') - framework.count(')')
+assert _bal == 0, 'framework 括号不配平：余额 %d（ext8 模板的 fpool cond 链多/少了一个右括号）' % _bal
+
 framework = framework.replace(
     'set_option autoImplicit false',
     'set_option autoImplicit false\nset_option maxHeartbeats 80000000\n'

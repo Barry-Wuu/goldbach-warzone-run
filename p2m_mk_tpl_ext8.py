@@ -128,8 +128,30 @@ def fpool_levels(t):
     return ' '.join(seg).count('(cond ')
 
 
+def fpool_chain(t):
+    """取 fpool 定义的 cond 链文本（到第一个空行为止）。"""
+    lines = t.splitlines()
+    i = next(k for k, l in enumerate(lines) if l.startswith('def fpool'))
+    seg = []
+    for l in lines[i + 1:]:
+        if not l.strip():
+            break
+        seg.append(l)
+    return ' '.join(seg)
+
+
 def check_fpool(t):
     """fpool 的 cond 链条逐层剥开后应只剩 PR（说明层级与括号都对）。"""
+    # **绝对配平检查**（2026-12-26 新增）：cond 链自身的 '(' 与 ')' 必须数目相等。
+    # 之前只有「与源模板余额相同」的相对检查，而源模板 ext7 本身就多一个右括号
+    # （8 开 9 闭），于是这个 bug 被 ext8 原样继承 -> 平台核验报
+    # 「line 211: unexpected token ')'」，每个 ext8 提交都 CE。
+    chain = fpool_chain(t)
+    st = re.sub(r'\(Nat\.[a-zA-Z]+ [^()]*\)', '', chain)
+    bal = st.count('(') - st.count(')')
+    if bal != 0:
+        raise AssertionError('fpool cond 链括号不配平：余额 %d（应为 0）' % bal)
+
     lines = t.splitlines()
     i = next(k for k, l in enumerate(lines) if l.startswith('def fpool'))
     seg = []
