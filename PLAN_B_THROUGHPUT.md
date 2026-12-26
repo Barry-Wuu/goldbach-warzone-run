@@ -135,3 +135,47 @@ bootstrap-part11 于 2026-12-26T10:49Z 失败：8 个 link 并发创建全部报
     python3 /workspace/.work/scratch/cmp_rounds.py
     # 平台侧 chunk 进度（按 link 统计 Proved）
     python3 /workspace/.work/scratch/chunk_stats.py <parent_tid>
+
+## 10. 追加：chunk 作业时间结构与已实施的提速（2026-12-27）
+
+补测了 chunk 作业的完整时间轴（GitHub runner，20 块/chunk）：
+
+| 段 | 耗时 |
+|---|---|
+| setup（clone + setup-python + pip install numpy） | 10.7 s |
+| 证书阶段（20 块 ÷ 4 worker × ~11 s） | 54.8 s |
+| emit + submit（产物 875,223 B inline，ext6 模板） | 2 s |
+| **提交后 NOWAIT 空等** | **30.8 s** |
+| artifact 上传 + runner 收尾 | ~12 s |
+| **合计** | **110 s** |
+
+平台侧核验延迟（accepted_at − created_at）中位 **208 s**（区间 145–314 s）。
+这意味着 `P2M_WAIT_SEC=30` 的等待窗口**根本抓不到编译期失败**（失败要 145 s+ 才成形），
+30.8 s 纯属占着 runner 槽位空转。
+
+### 已实施（commit `f75d1f7`）
+
+1. 125 个 `sweep-grp*-p11..p15.yml` 的 chunk job env：`P2M_WAIT_SEC: '30'` → `'0'`
+   （仓里本就有 3 个 workflow 用 0）。
+2. `p2m_chunk_pipeline_fast.py`：**终态判定挪到 NOWAIT 超时判定之前**。
+   否则 WAIT_SEC=0 时 NOWAIT 几乎立刻成立，会把平台当场的 ACCEPTED/FAILED
+   覆写成 SUBMITTED，把「秒回的硬错误」洗掉。
+
+预期：chunk 作业 110 s → ~80 s，runner 侧容量 10.9 → 15 chunk/min。
+**回退方式**：若平台侧才是天花板、核验延迟超过认领 TTL（`P2M_CLAIM_TTL=1800` s）
+导致重复派工，把 WAIT_SEC 调回 30 即可（一条 sed + push）。
+
+### 查过但没动的
+
+- **`max-parallel`**：跨全部 workflow 统计，账号级并发**恒定 19–20**（免费档硬顶），
+  调大只会让 job 排队，不增吞吐。
+- **证书阶段**：4 worker 跑在 4 vCPU 上已打满，再快只能动数学本身。
+- **换 import 模式（RSFrame_lib）**：框架只占 ~65 KB，875 KB → 810 KB，省 7%，不值当。
+- **平台积压**：抽样 `PENDING` = 0 → 当时是我们 runner 侧受限，不是平台。
+
+### 附带查明
+
+`p2m_rechain.py` 里的 `dispatch('kaggle-p8-guard.yml', {})` 是**死代码**（该 workflow 文件不存在，
+404，无副作用）。**真正的 guard 跑在 prep_next job 里**（`p2m_kaggle_guard.py`），它查 7 个分片的
+kernel 状态并自动补齐死核（实测 2 个 ERROR → 补拉起 7 分片 28 核）。不影响运行，不修。
+
