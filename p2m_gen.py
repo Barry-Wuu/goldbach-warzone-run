@@ -185,6 +185,16 @@ def make_cert(q, verify=True):
             continue
         if fr > F_LIMIT:
             continue
+        # 2026-12-26（ext8）：fr 必须是「池外」的素数。
+        # Lean 侧 fOK 要求 gcd(fr, PR)=1，而 PR 是所有 <= POOL_MAX 的素数之积，
+        # 所以 fr 要么是 2（fOK 里特判），要么 > POOL_MAX。
+        # 池一扩大（ext6 124200# -> ext7 157701# -> ext8 436000#），
+        # 原本合法的 fr 就可能落进新加的池区间 -> Lean 侧 certOK 失败
+        # -> blockOK 求值为 false -> 平台核验 CE。
+        # POOL_MAX 由框架的 fOK 反推：fOK = (POOL_MAX+1)^2 - 1。
+        _pool_max = math.isqrt(int(F_LIMIT) + 1) - 1
+        if fr != 2 and fr <= _pool_max:
+            continue
         bad = False
         for (fp, ep) in prodP:
             if fp > PS_F_LIMIT or ep > E_LIMIT:

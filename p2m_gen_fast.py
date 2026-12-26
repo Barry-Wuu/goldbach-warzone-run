@@ -125,6 +125,11 @@ def _make_cert(q, verify=True):
             continue
         if fr > F_LIMIT:
             continue
+        # 2026-12-26（ext8）：fr 必须是「池外」的素数（fOK 要求 gcd(fr, PR)=1）。
+        # 池变大后原本合法的 fr 可能落进新池区间 -> Lean 侧 certOK 失败。
+        _pool_max = math.isqrt(int(F_LIMIT) + 1) - 1
+        if fr != 2 and fr <= _pool_max:
+            continue
         bad = False
         for (fp, ep) in prodP:
             if fp > PS_F_LIMIT or ep > E_LIMIT:
