@@ -1,0 +1,67 @@
+{
+ "grp": "grp07",
+ "tag": "p11",
+ "nshard": 7,
+ "workers": 4,
+ "accounts": [
+  "wubarry",
+  "barrywuqq0",
+  "barrywuqq1"
+ ],
+ "caps": {
+  "wubarry": 5,
+  "barrywuqq0": 1,
+  "barrywuqq1": 1
+ },
+ "shards": [
+  {
+   "shard": 0,
+   "owner": "wubarry",
+   "cap": 5,
+   "slug": "wubarry/p11-grp07-cert-worker-s0o5",
+   "dir": "kaggle_fleet/p11_grp07_shard0of7"
+  },
+  {
+   "shard": 1,
+   "owner": "wubarry",
+   "cap": 5,
+   "slug": "wubarry/p11-grp07-cert-worker-s1o5",
+   "dir": "kaggle_fleet/p11_grp07_shard1of7"
+  },
+  {
+   "shard": 2,
+   "owner": "wubarry",
+   "cap": 5,
+   "slug": "wubarry/p11-grp07-cert-worker-s2o5",
+   "dir": "kaggle_fleet/p11_grp07_shard2of7"
+  },
+  {
+   "shard": 3,
+   "owner": "wubarry",
+   "cap": 5,
+   "slug": "wubarry/p11-grp07-cert-worker-s3o5",
+   "dir": "kaggle_fleet/p11_grp07_shard3of7"
+  },
+  {
+   "shard": 4,
+   "owner": "wubarry",
+   "cap": 5,
+   "slug": "wubarry/p11-grp07-cert-worker-s4o5",
+   "dir": "kaggle_fleet/p11_grp07_shard4of7"
+  },
+  {
+   "shard": 5,
+   "owner": "barrywuqq0",
+   "cap": 1,
+   "slug": "barrywuqq0/p11-grp07-cert-worker-s5o1",
+   "dir": "kaggle_fleet/p11_grp07_shard5of7"
+  },
+  {
+   "shard": 6,
+   "owner": "barrywuqq1",
+   "cap": 1,
+   "slug": "barrywuqq1/p11-grp07-cert-worker-s6o1",
+   "dir": "kaggle_fleet/p11_grp07_shard6of7"
+  }
+ ]
+}
