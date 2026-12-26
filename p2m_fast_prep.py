@@ -73,9 +73,23 @@ def main():
             st = None
         return it, st
 
+    # 在飞块（上一轮已认领、TTL 内）不能再派一遍：那是重复证明，白烧 runner。
+    now0 = time.time()
+    try:
+        claims = json.load(open(CLAIMS, encoding='utf-8'))
+        if not isinstance(claims, dict):
+            claims = {}
+    except Exception:
+        claims = {}
+    inflight_keys = set(k for k, v in claims.items()
+                        if now0 - float((v or {}).get('at', 0)) < CLAIM_TTL)
+    if inflight_keys:
+        log('认领表里在飞 %d 个，本轮不重复派' % len(inflight_keys))
+
     keep = []
     proved = []
     unknown = 0
+    dup = 0
     with ThreadPoolExecutor(max_workers=12) as ex:
         for it, st in ex.map(q, todo):
             if st == 'Proved':
@@ -84,9 +98,12 @@ def main():
             if st is None:
                 unknown += 1
                 continue
+            if (it.get('key') or '') in inflight_keys:
+                dup += 1
+                continue
             keep.append(it)
-    log('复核后剩 %d 项（期间已证 %d 个剔除，状态查不到 %d 个也剔除）'
-        % (len(keep), len(proved), unknown))
+    log('复核后剩 %d 项（期间已证 %d 个剔除，状态查不到 %d 个剔除，在飞 %d 个剔除）'
+        % (len(keep), len(proved), unknown, dup))
     if len(keep) < MIN_JOBS:
         log('可用条目不足 %d -> 退回完整 dispatch' % MIN_JOBS)
         return 3

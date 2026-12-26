@@ -173,14 +173,15 @@ def main():
     inputs = {'max_chunks': os.environ.get('P2M_MAX_CHUNKS', '12')}
     # 方案 B：把并行窗口（prep_next）预取好的矩阵带给下一轮，
     # 下一轮就不必在关键路径上重做区块索引刷新 + dispatch。
+    # 只认「并行窗口上传的 artifact」里的矩阵（next/ 目录）。
+    # 注意：仓库根目录的 plan_run.json 是**本轮** dispatch 的派工单（sweep job 会提交它），
+    # 拿它当下一轮的预取矩阵 = 把本轮在飞的块再派一遍（重复证明）。
     cands = []
     env_nxt = os.environ.get('P2M_PLAN_NEXT', '').strip()
     if env_nxt:
         cands.append(env_nxt)
     cands += [os.path.join(WD, 'next', 'plan_run.json'),
-              os.path.join(WD, 'next', 'plan_run_next.json'),
-              os.path.join(WD, 'plan_run.json'),
-              os.path.join(WD, 'plan_run_next.json')]
+              os.path.join(WD, 'next', 'plan_run_next.json')]
     m = []
     for c in cands:
         try:
