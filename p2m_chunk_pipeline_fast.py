@@ -63,6 +63,11 @@ DEF_EMIT = os.environ.get('P2M_DEF_EMIT') or EMIT
 FOK_LADDER = [
     ('15425888400', 'emit_cover20_tight_ext6.py', 'RSFrame_lib'),
     ('24869920803', 'emit_cover20_tight_ext7.py', 'RSFrame_ext7b'),
+    # ext8：池 436000#、fOK 190096872000（= 436001^2 - 1）、阶乘层 660!。
+    # 2026-12-26 加：part_11 grp05 s02 的 k0391b_h1 洞 N=60167809449778（块 60167809）
+    # 在 ext7 的 fOK 2.49e10 下无解，本地二分实测要 >= 1.9e11。
+    # 框架暂时只能 inline（平台还没有 ext8 的共享框架定义）：10 块 ~520 KB < 1 MB。
+    ('190096872000', 'emit_cover20_tight_ext8.py', 'inline'),
 ]
 WIDE_FOK = FOK_LADDER[0][0]
 WIDE_EMIT = FOK_LADDER[0][1]

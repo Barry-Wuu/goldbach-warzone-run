@@ -72,6 +72,12 @@ EXT5_FOK = '13003297023'
 # ext7 终极宽池（池 157701#、fOK 24869920803）：ext5 也救不回来的洞升级到这里
 EXT7_EMIT = 'emit_cover20_tight_ext7.py'
 EXT7_FOK = '24869920803'
+# ext8 宽池（池 436000#、fOK 190096872000 = 436001^2 - 1）：ext7 也救不回来的洞升级到这里。
+# 2026-12-26：part_11 grp05 s02 的 k0391b_h1 洞 N=60167809449778（块 60167809），
+# 本地二分实测需要 F_LIMIT >= 1.9e11（ext7 的 2.49e10 不够）。
+# ext8 的 PR 字面量 ~157 KB（ext7 的 2.8 倍），10 块 inline 框架 ~520 KB，稳在 1 MB 内。
+EXT8_EMIT = 'emit_cover20_tight_ext8.py'
+EXT8_FOK = '190096872000'
 REG = os.path.join(WD, 'split_chunks_%s.json' % ZONE)
 PLAN = os.path.join(WD, PLAN_NAME)
 
@@ -252,8 +258,8 @@ def escalate_ext5(key):
     if not e:
         log(key, 'plan 里没有条目，跳过')
         return False
-    if e.get('emit') in (EXT5_EMIT, EXT7_EMIT):
-        log(key, '已经是 ext5/ext7 仍失败 -> 只能人工看洞（可能要继续拆成 5 块）')
+    if e.get('emit') in (EXT5_EMIT, EXT7_EMIT, EXT8_EMIT):
+        log(key, '已经是 ext5/ext7/ext8 仍失败 -> 只能人工看洞（可能要继续拆成 5 块）')
         return False
     try:
         st = g('/theorems/' + e['tid']).get('status')
@@ -299,6 +305,53 @@ def escalate_ext7(key):
     return True
 
 
+def escalate_ext8(key):
+    """ext7（10 块）仍然出洞：升级到 ext8 宽池（池 436000#、fOK 190096872000）。
+
+    2026-12-26：part_11 grp05 s02 的 k0391b_h1 出洞 N=60167809449778（块 60167809），
+    p<=5569 的 6 个表示在 ext7 的 fOK 2.49e10 下都不可认证；
+    本地二分实测 F_LIMIT >= 1.9e11 该块才不���洞 -> POOL >= 436000#。
+    ext8 的 PR 字面量 ~157 KB，10 块 inline 框架 ~520 KB（平台上限 1 MB）。
+    """
+    plan = json.load(open(PLAN, encoding='utf-8'))
+    e = plan.get(key)
+    if not e:
+        log(key, 'plan 里没有条目，跳过')
+        return False
+    if e.get('emit') == EXT8_EMIT:
+        log(key, '已经是 ext8 仍失败 -> 只能人工看洞')
+        return False
+    try:
+        st = g('/theorems/' + e['tid']).get('status')
+    except Exception:
+        st = None
+    if st == 'Proved':
+        log(key, '已被证过，不需要处理')
+        return False
+    e['emit'] = EXT8_EMIT
+    e['fok'] = EXT8_FOK
+    e['import_fw'] = ''          # ext8 还没有平台共享框架定义 -> 内联
+    json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+    # **拆块登记表也要改**：chunk job 的 fok/emit 来自 matrix（= 登记表条目），
+    # 不是 plan —— 只改 plan 的话 CI 还是会从 ext4 起步，浪费三轮 cover。
+    try:
+        reg = json.load(open(REG, encoding='utf-8'))
+    except Exception:
+        reg = {}
+    kn = key.split('_k')[-1].split('b')[0]
+    ent = reg.get(kn) or reg.get(str(int(kn))) if kn.isdigit() else None
+    if ent is not None:
+        ent['fok'] = EXT8_FOK
+        ent['emit'] = EXT8_EMIT
+        ent['import_fw'] = ''
+        json.dump(reg, open(REG, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+        push(os.path.basename(REG), 'chore(%s): %s 拆块登记切到 ext8（fOK %s）'
+             % (ZONE, key, EXT8_FOK))
+    push(PLAN_NAME, 'chore(%s): %s 半块升级 ext8 宽池（fOK %s）' % (ZONE, key, EXT8_FOK))
+    log(key, '已切到 ext8（fOK %s），下一轮 CI 直接派工' % EXT8_FOK)
+    return True
+
+
 def ensure_split(key):
     """给一个出洞的 chunk 建两个半节点；返回是否成功登记。"""
     # 半节点还出洞：先升 ext5，ext5 也不行再升 ext7
@@ -308,7 +361,9 @@ def ensure_split(key):
         if cur == EXT5_EMIT:
             return escalate_ext7(key)
         if cur == EXT7_EMIT:
-            log(key, '已经是 ext7 仍失败 -> 只能人工看')
+            return escalate_ext8(key)
+        if cur == EXT8_EMIT:
+            log(key, '已经是 ext8 仍失败 -> 只能人工看')
             return False
         return escalate_ext5(key)
     k = key.split('_k')[1].rstrip('b')
