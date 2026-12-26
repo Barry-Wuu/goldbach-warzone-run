@@ -14187,7 +14187,7 @@
   {
    "hi": 60395479,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp10_k1774",
-   "status": "Open",
+   "status": "Proved",
    "tid": "9be7e491-46e5-5962-82ed-e368d2143c25"
   }
  ],
@@ -14259,7 +14259,7 @@
   {
    "hi": 60395659,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp10_k1783",
-   "status": "Open",
+   "status": "Proved",
    "tid": "d15fac94-8d42-5c3b-96d2-f2cd838a82ce"
   }
  ],
@@ -14547,7 +14547,7 @@
   {
    "hi": 60396379,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp10_k1819",
-   "status": "Open",
+   "status": "Proved",
    "tid": "35066e5e-1d92-5ca8-879a-12d9450ba916"
   }
  ],
@@ -14979,7 +14979,7 @@
   {
    "hi": 60397459,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp10_k1873",
-   "status": "Open",
+   "status": "Proved",
    "tid": "176a72ba-91cf-54ed-85f6-499898a473cc"
   }
  ],
