@@ -962,9 +962,9 @@
  "grp07_k0192b_h1": {
   "b0": 60243820,
   "emit": "emit_cover20_tight_ext4.py",
-  "fok": "5988285455",
-  "link": "s01",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp07_k0192b_h1",
+  "fok": "5988283455",
+  "import_fw": "",
+  "link": "",
   "nb": 10,
   "tid": "309f6763-93b8-5c64-89e6-8265bb7ea6da"
  },
