@@ -172,17 +172,39 @@ def main():
     print('PR: %d -> %d hex chars, pi(%d)=%d, fOK=%d, 阶乘层 %d! (阈值 %d)' % (len(m.group(1)), len(new_hex), POOL_MAX, len(ps), FOK_MAX, FACT_N, FACT_T), flush=True)
 
     t = src
-    # **先把 PR 字面量换成占位符**：后面的替换都是十进制字符串全局替换，
-    # 而新 PR 的十六进制串里恰好含有旧常量时会被 str.replace 就地改坏。
-    t = sub(t, m.group(1), 'PR_LITERAL_PLACEHOLDER', 'PR literal placeholder')
+    # **先把所有 hex 字面量换成占位符**：后面的替换都是十进制字符串全局替换，
+    # 而 hex 字面量的字符流里常常含有旧常量的十进制串（例如
+    # '0x10608b40157702b9...' 里含 '157702'）—— 会被 str.replace 就地改坏，
+    # 证明数据被篡改 -> blockOK 求值为 false -> 平台核验 CE。
+    # 2026-12-26 实测踩过：ext8 第一次提交就是这个坑。
+    lits = []
+
+    def _stash(mm):
+        lits.append(mm.group(0))
+        return 'HEXLITPLACEHOLDER%dX' % (len(lits) - 1)
+
+    t = re.sub(r'0x[0-9a-fA-F]+', _stash, t)
+    assert lits, '模板里没有 hex 字面量？'
+    pr_lit = None
+    for i, L in enumerate(lits):
+        if L == m.group(1):
+            pr_lit = i
+            break
+    assert pr_lit is not None, 'PR 字面量没被收进占位符表'
+    lits[pr_lit] = 'PR_LITERAL_PLACEHOLDER'
     t = sub(t, str(OLD_BOUND), str(BOUND), 'bound')
     t = sub(t, str(OLD_POOL_MAX), str(POOL_MAX), 'pool max')
     t = sub(t, str(OLD_POOL_N), str(POOL_N), 'pool n')
     t = sub(t, str(OLD_FOK), str(FOK_MAX), 'fok limit')
     t = sub(t, OLD_TIER, NEW_TIER, 'fpool tier')
     t = sub(t, OLD_BRANCH, NEW_BRANCH, 'fOK_prime tier')
-    assert 'PR_LITERAL_PLACEHOLDER' in t
-    t = t.replace('PR_LITERAL_PLACEHOLDER', new_hex)
+    assert ('HEXLITPLACEHOLDER%dX' % pr_lit) in t, 'PR 占位符没找到'
+    # 还原所有 hex 字面量（PR 用新值，其余原样）
+    for i, L in enumerate(lits):
+        if L == 'PR_LITERAL_PLACEHOLDER':
+            L = new_hex
+        t = t.replace('HEXLITPLACEHOLDER%dX' % i, L)
+    assert 'HEXLITPLACEHOLDER' not in t, '占位符没还原干净'
 
     # 硬校验
     assert str(OLD_FOK) not in t, 'old fOK limit still present'
@@ -195,6 +217,12 @@ def main():
     assert 'prime_of_coprime_fact 352 124608 f' in t, '352! 分支被误删'
     assert 'prime_of_coprime_fact 397 158403 f' in t, '397! 分支被误删'
     assert ('prime_of_coprime_fact %d %d f' % (FACT_N, FACT_B)) in t, '新阶乘层没插上'
+    # 自检：除 PR 外，所有 hex 字面量必须与源模板逐一相同
+    src_lits = re.findall(r'0x[0-9a-fA-F]+', src)
+    out_lits = re.findall(r'0x[0-9a-fA-F]+', t)
+    assert len(src_lits) == len(out_lits), 'hex 字面量数量变了: %d -> %d' % (len(src_lits), len(out_lits))
+    diffs = [(i, a, b) for i, (a, b) in enumerate(zip(src_lits, out_lits)) if a != b]
+    assert len(diffs) == 1 and diffs[0][0] == 0, '除 PR 外还有 hex 字面量被改动: %r' % diffs[:3]
     check_balance(t, bal_src)
     lvl_src = fpool_levels(src)
     lvl_new = check_fpool(t)
