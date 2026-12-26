@@ -67,7 +67,10 @@ FOK_LADDER = [
     # 2026-12-26 加：part_11 grp05 s02 的 k0391b_h1 洞 N=60167809449778（块 60167809）
     # 在 ext7 的 fOK 2.49e10 下无解，本地二分实测要 >= 1.9e11。
     # 框架暂时只能 inline（平台还没有 ext8 的共享框架定义）：10 块 ~520 KB < 1 MB。
-    ('190096872000', 'emit_cover20_tight_ext8.py', 'inline'),
+    # 2026-12-26：ext8 框架已发布为平台定义 Def_RSFrame_ext8（池 436000#、fOK 190096872000）。
+    # 20 块 inline 会超 token scanner 的 1 MB 上限（CI 的直证提交被 soundness guard 拒），
+    # 所以 ext8 走 import 模式；框架定义不进证明体预算。
+    ('190096872000', 'emit_cover20_tight_ext8.py', 'RSFrame_ext8'),
 ]
 WIDE_FOK = FOK_LADDER[0][0]
 WIDE_EMIT = FOK_LADDER[0][1]
