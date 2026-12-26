@@ -170,7 +170,7 @@ jobs:
           P2M_DEF_IMPORT_FW: 'RSFrame_lib'
           P2M_IMPORT_FW: ${{ matrix.import_fw }}
           P2M_NOWAIT: '1'
-          P2M_WAIT_SEC: '30'
+          P2M_WAIT_SEC: '0'
           P2M_GUARD_LINKS: grp04_open_links_p11.json
           P2M_BLOCK_INDEX: block_index_grp04_p11.json
         run: |

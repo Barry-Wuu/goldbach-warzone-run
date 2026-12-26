@@ -287,11 +287,9 @@ def main():
             st['status'] = s2
             save_st(st)
             log('status %s' % s2)
-        if NOWAIT and (time.time() - t0) > WAIT_SEC:
-            log('NOWAIT: leave verification to platform (status %s)' % st.get('status'))
-            st['status'] = 'SUBMITTED'
-            save_st(st)
-            break
+        # 终态先判、再判 NOWAIT 超时退出（2026-12-27）：
+        # WAIT_SEC=0 时 NOWAIT 几乎立刻成立，若它排在前面会把平台当场的
+        # ACCEPTED/FAILED 覆写成 SUBMITTED，把「秒回的硬错误」洗掉。
         if s2 in TERM:
             if s2 == 'ACCEPTED':
                 st['secs'] = round(time.time() - t0)
@@ -310,6 +308,11 @@ def main():
                 continue
             save_st(st)
             raise RuntimeError('%s: %s' % (s2, st['error'][:300]))
+        if NOWAIT and (time.time() - t0) > WAIT_SEC:
+            log('NOWAIT: leave verification to platform (status %s)' % st.get('status'))
+            st['status'] = 'SUBMITTED'
+            save_st(st)
+            break
         time.sleep(15)
 
     summ = os.environ.get('GITHUB_STEP_SUMMARY')
