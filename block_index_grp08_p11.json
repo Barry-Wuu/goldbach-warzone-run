@@ -15339,7 +15339,7 @@
   {
    "hi": 60318359,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp08_k1918",
-   "status": "Open",
+   "status": "Proved",
    "tid": "cc2deddd-909f-5ce6-bc4e-105f17dbbd8e"
   }
  ],
@@ -15483,7 +15483,7 @@
   {
    "hi": 60318719,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp08_k1936",
-   "status": "Open",
+   "status": "Proved",
    "tid": "3e7ae438-be11-5fc9-a6c5-84470140dc1c"
   }
  ],
@@ -15555,7 +15555,7 @@
   {
    "hi": 60318899,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp08_k1945",
-   "status": "Open",
+   "status": "Proved",
    "tid": "e9966479-f195-573e-b52c-2555229ee2ca"
   }
  ],
