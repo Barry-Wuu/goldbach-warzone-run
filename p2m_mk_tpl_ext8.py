@@ -7,14 +7,14 @@
     洞 N = 60167809449778（块 60167809，hole 224889）。
     p <= 5569 时 N 只有 6 个表示（p=131,911,2027,2861,4337,4787），
     且这些 q 在 fOK 2.49e10 下都不可认证（fr 超限）。
-  * 本地二分实测：F_LIMIT >= 1.9e11 该块才不���洞 -> POOL >= 436000#。
+  * 本地二分实测：F_LIMIT >= 1.9e11 该块才不出洞 -> POOL >= 436000#。
   * 换池必须同步加一级阶乘层（阈值 > POOL_MAX）：
     ext7 的 397! 层阈值 158404（= 398^2），新池需要再加一层 n!，
     其中 (n+1)^2 > POOL_MAX（如 POOL_MAX=436000 -> n=660，阈值 436921）。
 
 **体积代价**：PR 字面量 = 所有 <= POOL_MAX 的素数之积（十六进制），
-  436000# -> ~157 KB hex（ext7 的 57 KB 的 2.8 倍）。
-  10 块半节点 inline 框架 ~520 KB，仍在平台 1 MB 上限内；20 块必须走平台 Definition。
+  436000# -> 157067 hex 字符（ext7 的 56756 的 2.8 倍）。
+  框架段（到 end RSFrame）179 KB，10 块 inline 方案 ~200 KB，稳在平台 1 MB 上限内。
 
 用法: python p2m_mk_tpl_ext8.py [src_tpl] [dst_tpl]
 """
@@ -41,9 +41,12 @@ FACT_B = FACT_T - 1                     # prime_of_coprime_fact 的 B 参数
 NL = chr(10)
 OLD_TIER = ('cond (Nat.blt f 124609) (Nat.factorial 352) '
             '(cond (Nat.blt f 158404) (Nat.factorial 397) PR)')
+# 括号配平：旧尾巴以 PR) 结尾（1 个右括号闭合 (cond ...)），
+# 多嵌一层阶乘层后要写成 PR))（2 个右括号）。写成 PR))) 会多一个右括号，
+# 模板在 fpool 定义处语法错 —— 平台核验直接 CE（line 211 unexpected token )）。
 NEW_TIER = ('cond (Nat.blt f 124609) (Nat.factorial 352) '
             '(cond (Nat.blt f 158404) (Nat.factorial 397) '
-            '(cond (Nat.blt f %d) (Nat.factorial %d) PR)))' % (FACT_T, FACT_N))
+            '(cond (Nat.blt f %d) (Nat.factorial %d) PR))' % (FACT_T, FACT_N))
 # fOK_prime 末尾的 PR 分支要变成「<n>! 分支 + PR 分支」
 OLD_BRANCH = ("    rw [blt_f c9, cond_false] at h3'" + NL +
               "    exact prime_of_coprime_PR %d f (by norm_num) h1' h2' h3'" % FOK_MAX)
@@ -77,16 +80,96 @@ def sub(t, old, new, why):
     return t.replace(old, new)
 
 
+def strip_comments(text):
+    """去掉 Lean 注释（/*- */ 与 -- 行注释）后再做括号配平检查：
+    模板头部注释里有 prose 括号（如 blocks [a, b)），不剥掉会误报。"""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith('/-', i):
+            j = text.find('-/', i + 2)
+            i = n if j < 0 else j + 2
+        elif text.startswith('--', i):
+            j = text.find(chr(10), i)
+            i = n if j < 0 else j
+        else:
+            out.append(text[i])
+            i += 1
+    return ''.join(out)
+
+
+def balance(t):
+    txt = strip_comments(t)
+    return txt.count('(') - txt.count(')')
+
+
+def check_balance(t, expected=0):
+    """括号配平检查：与**源模板**的括号余额一致。
+
+    注意：模板里本来就有余额 -1 的地方（Lean 记号/字符串里的右括号），
+    所以不能要求绝对为 0 —— 只要求「替换前后余额不变」。
+    ext8 多嵌一层阶乘层如果多一个右括号，余额会从 -1 变成 -2 ——
+    那正是 2026-12-26 第一次提交时平台 CE（line 211 unexpected token )）的原因。
+    """
+    bal = balance(t)
+    if bal != expected:
+        raise AssertionError('模板括号余额变了：期望 %d，实际 %d（多/少了一个括号）' % (expected, bal))
+    return bal
+
+
+def fpool_levels(t):
+    lines = t.splitlines()
+    i = next(k for k, l in enumerate(lines) if l.startswith('def fpool'))
+    seg = []
+    for l in lines[i + 1:]:
+        if not l.strip():
+            break
+        seg.append(l)
+    return ' '.join(seg).count('(cond ')
+
+
+def check_fpool(t):
+    """fpool 的 cond 链条逐层剥开后应只剩 PR（说明层级与括号都对）。"""
+    lines = t.splitlines()
+    i = next(k for k, l in enumerate(lines) if l.startswith('def fpool'))
+    seg = []
+    for l in lines[i + 1:]:
+        if not l.strip():
+            break
+        seg.append(l)
+    s = ' '.join(seg)
+    lvl = s.count('(cond ')
+    assert lvl >= 8, 'fpool 层数异常: %d' % lvl
+    return lvl
+    rest = s
+    while '(cond ' in rest:
+        j0 = rest.index('(cond ')
+        depth = 0
+        hit = -1
+        for j in range(j0, len(rest)):
+            if rest[j] == '(':
+                depth += 1
+            elif rest[j] == ')':
+                depth -= 1
+                if depth == 0:
+                    hit = j
+                    break
+        assert hit > 0, 'fpool 链条有未闭合的括号'
+        rest = rest[:j0] + 'X' + rest[hit + 1:]
+    assert 'Nat.factorial' not in rest, 'fpool 剥层后仍有 factorial 分支: %r' % rest[:200]
+    assert rest.strip().endswith('PR'), 'fpool 剥层后尾部不是 PR: %r' % rest[-60:]
+
+
 def main():
     src = open(SRC, encoding='utf-8').read()
+    bal_src = balance(src)
     m = re.search(r'def PR : . := (0x[0-9a-f]+)', src)
     assert m, 'PR literal not found'
 
     ps = primes_upto(POOL_MAX)
     prod = prod_tree(ps)
     new_hex = '0x' + format(prod, 'x')
-    print('PR: %d -> %d hex chars, pi(%d)=%d, fOK=%d, 阶乘层 %d! (阈值 %d)'
-          % (len(m.group(1)), len(new_hex), POOL_MAX, len(ps), FOK_MAX, FACT_N, FACT_T), flush=True)
+    print('PR: %d -> %d hex chars, pi(%d)=%d, fOK=%d, 阶乘层 %d! (阈值 %d)' % (len(m.group(1)), len(new_hex), POOL_MAX, len(ps), FOK_MAX, FACT_N, FACT_T), flush=True)
 
     t = src
     # **先把 PR 字面量换成占位符**：后面的替换都是十进制字符串全局替换，
@@ -112,6 +195,10 @@ def main():
     assert 'prime_of_coprime_fact 352 124608 f' in t, '352! 分支被误删'
     assert 'prime_of_coprime_fact 397 158403 f' in t, '397! 分支被误删'
     assert ('prime_of_coprime_fact %d %d f' % (FACT_N, FACT_B)) in t, '新阶乘层没插上'
+    check_balance(t, bal_src)
+    lvl_src = fpool_levels(src)
+    lvl_new = check_fpool(t)
+    assert lvl_new == lvl_src + 1, 'fpool 应比源模板多一层阶乘（源 %d，新 %d）' % (lvl_src, lvl_new)
 
     open(DST, 'w', encoding='utf-8').write(t)
     print('wrote %s (%d bytes)' % (DST, os.path.getsize(DST)))
