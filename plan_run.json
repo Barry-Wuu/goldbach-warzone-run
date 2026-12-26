@@ -1,19 +1,4 @@
 {
- "matrix": [
-  {
-   "key": "grp05_k0391b_h1",
-   "tid": "446cb853-d86d-55d0-ad92-5927568afe16",
-   "b0": 60167800,
-   "nb": 10,
-   "fok": "5988283455",
-   "emit": "emit_cover20_tight_ext4.py",
-   "import_fw": ""
-  }
- ],
- "plan": {
-  "grp05_k0391b_h1": {
-   "tid": "446cb853-d86d-55d0-ad92-5927568afe16",
-   "b0": 60167800
-  }
- }
+ "matrix": [],
+ "plan": {}
 }
