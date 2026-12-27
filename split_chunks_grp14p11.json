@@ -659,6 +659,26 @@
   ],
   "import_fw": "RSFrame_lib"
  },
+ "1520": {
+  "b0": 60550380,
+  "emit": "emit_cover20_tight_ext6.py",
+  "fok": "15425888400",
+  "halves": [
+   {
+    "b0": 60550380,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_k1520b_h1",
+    "nb": 10,
+    "tid": "64f0b357-2781-52f7-8ff2-2814b8aa86d0"
+   },
+   {
+    "b0": 60550390,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_k1520b_h2",
+    "nb": 10,
+    "tid": "4f787af2-dc0f-5ba6-93fa-4ac24aa9cb7c"
+   }
+  ],
+  "import_fw": "RSFrame_lib"
+ },
  "18": {
   "b0": 60520340,
   "emit": "emit_cover20_tight_ext6.py",
