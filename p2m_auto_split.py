@@ -481,12 +481,20 @@ def scan_timeout_chunks(pages=8):
     CI 日志里。（'no restorable q for hole' 是本地算出来的，所以 CI 日志里有；
     编译超时是平台侧裁决，只有平台自己知道。）
 
-    口径：只看**最新一条**提交。
-      * 最新是 PENDING  -> 正在重试，本轮不动（等下轮的裁决）；
-      * 最新是 ACCEPTED -> 节点已 Proved，不拆；
-      * 最新是失败且报编译超时 -> 拆成两个 10 块半节点。
+    口径：
+      * 窗口内**任何一条**提交报了编译超时 -> 该 chunk 撞过超时；
+      * 该 chunk 现在**没有在飞**（最新一条不是 PENDING）-> 空闲等重派，
+        下一轮就会再拿 877 KB 的模块去撞同一条 300 s 上限 -> 这时才拆；
+      * 正在重试（PENDING）-> 本轮不动，等它的裁决；
+      * 已经 ACCEPTED -> 节点 Proved，不拆（见 ensure_split_timeout）。
+
+    为什么不能只看「最新一条」：sweep 每 7~10 min 才采一次平台状态，而
+    「超时发生」到「重试被投出去」之间只有 ~2 min。只看最新一条的话，
+    恰好在这 2 min 之外采样就永远看不到这次超时。所以按「窗口内出现过
+    超时」来认，但用「当前没有在飞」来排除正在重试的块。
     """
     newest = {}
+    timeouts = {}
     for page in range(1, max(1, int(pages)) + 1):
         path = '/submissions?limit=100' if page == 1 else '/submissions?limit=100&page=%d' % page
         try:
@@ -498,25 +506,30 @@ def scan_timeout_chunks(pages=8):
             break
         for s in subs:
             tid = s.get('theorem_id')
-            if tid and tid not in newest:
+            if not tid:
+                continue
+            if tid not in newest:
                 newest[tid] = s
+            stt = (s.get('status') or '').upper()
+            if stt in ('ERROR', 'FAILED', 'REJECTED'):
+                msg = (s.get('error_message') or '')
+                if TIMEOUT_MARK in msg.lower():
+                    timeouts[tid] = timeouts.get(tid, 0) + 1
     plan = load_json(PLAN)
     t2k = {}
     for k, v in (plan or {}).items():
         if v.get('tid'):
             t2k.setdefault(v['tid'], k)
     out = {}
-    for tid, s in newest.items():
-        stt = (s.get('status') or '').upper()
-        if stt not in ('ERROR', 'FAILED', 'REJECTED'):
-            continue
-        msg = (s.get('error_message') or '')
-        if TIMEOUT_MARK not in msg.lower():
-            continue
+    for tid, n in timeouts.items():
+        cur = newest.get(tid) or {}
+        if (cur.get('status') or '').upper() == 'PENDING':
+            continue                      # 正在重试，等裁决
         k = t2k.get(tid)
         if not k or '_h' in k:
             continue
-        out[k] = {'tid': tid, 'status': stt, 'msg': msg[:140]}
+        out[k] = {'tid': tid, 'status': (cur.get('status') or '').upper(),
+                  'timeouts': n, 'msg': (cur.get('error_message') or '')[:140]}
     return out
 
 
