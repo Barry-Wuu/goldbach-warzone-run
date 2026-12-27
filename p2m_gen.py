@@ -86,6 +86,63 @@ NPS_LIMIT = 7                 # ps 最大对数
 E_LIMIT = 31                  # ps 指数上限
 WITNESSES = (2, 3, 5, 7, 11, 13)
 
+# ---- 各档的 PR 层下界（f >= 该值时 fpool 落到 PR，gcd 要拿几十万素数的乘积）----
+# 与各模板的 fpool 分层一一对应（值 = 最后一层 cond 的 Nat.blt 阈值）：
+#   ext2  (Nat.blt f 36864)  (Nat.factorial 191) PR
+#   ext4  (Nat.blt f 77841)  (Nat.factorial 278) PR
+#   ext5  (Nat.blt f 114244) (Nat.factorial 337) PR
+#   ext6  (Nat.blt f 124609) (Nat.factorial 352) PR   <- 平台定义 Def_RSFrame_lib
+#   ext7  (Nat.blt f 158404) (Nat.factorial 397) PR
+#   ext8  (Nat.blt f 436921) (Nat.factorial 660) PR
+# 每一档都有 PR 下界 > 池上界（36747/77383/114031/124200/157701/436000），
+# 也就是说「PR 层里且 <= 池上界」这一小段恒为空 —— 小 fr（落阶乘层）永远合法。
+POOL_TIERS = {
+    1000014128: (31684, 31622),    # c0028/default 模板（fOK 上界 1000014128）
+    1350048048: (36864, 36742),    # ext2
+    1773504768: (42436, 42112),    # ext3
+    5988283455: (77841, 77383),    # ext4
+    5988285455: (77841, 77383),    # ext4（plan 里写的那个）
+    13003297023: (114244, 114031),  # ext5
+    15425888400: (124609, 124200),  # ext6 <- 平台定义 Def_RSFrame_lib
+    24869920803: (158404, 157701),  # ext7
+    190096872000: (436921, 436000),  # ext8
+}
+
+
+def fr_ok(fr, f_limit):
+    """fr 是否满足 Lean 侧 fOK(fr)（certOK 里 fOK fr && ps.all fOK）。
+
+    Lean 侧（各 p2m_tpl_ext*.lean 的定义原文）：
+      def fpool f := cond (f < 9) 2! (cond (f < 81) 8! (cond (f < 6561) 80!
+                            (cond (f < T) k! PR)))          <- T 是该档 PR 层下界
+      def fOK f  := f == 2 || (2 <= f && f <= F_LIMIT && gcd(f, fpool f) == 1)
+
+    对**素数** fr：
+      * fr 落在阶乘层（fr < T）时 fpool = k!，而 k < T <= fr -> gcd(fr, k!) = 1；
+      * fr 落在 PR 层（fr >= T）时 fr >= T > 池上界 -> fr 不在池里 -> gcd = 1。
+    每一档都满足 T > 池上界（见 POOL_TIERS），所以
+    **任何 <= F_LIMIT 的素数都满足 fOK**。
+
+    2026-12-27 修（part_11 grp12 k1994 卡死，洞块 60479867）：
+    老代码额外要求 fr > 池上界（'fr 必须是池外的素数'），把阶乘层里合法的
+    小 fr 全判废 —— 60479867 唯一可用的证书 fr=34361（落在 205! 层，
+    gcd(34361,205!)=1，在 ext6 下完全合法）被判废 -> 证书池缺 q -> 覆盖洞
+    -> 半节点 h1 永远证不出，ext4->ext5->ext7->ext8 的升级阶梯也注定失败
+    （池越扩越大、fr 窗口越挤）。新口径只保留「fr <= F_LIMIT」。
+    """
+    if fr == 2:
+        return True
+    if fr > f_limit:
+        return False
+    tier = POOL_TIERS.get(int(f_limit))
+    if tier is None:
+        # 未知档位：保守回退老口径（fr 必须在池外），避免静默放宽。
+        return fr > math.isqrt(int(f_limit) + 1) - 1
+    pr_min, pool_max = tier
+    if fr < pr_min:
+        return True          # 阶乘层：fpool = k!，素数 fr > k -> 互素
+    return fr > pool_max     # PR 层：fr >= pr_min > pool_max -> 不在池里
+
 
 def build_ps_fac(fac, FMAX2=8388607):
     """fac: [(p,e)] 降序，∏ p^e = F。返回 (fr, prodP) 或 None。
@@ -185,15 +242,9 @@ def make_cert(q, verify=True):
             continue
         if fr > F_LIMIT:
             continue
-        # 2026-12-26（ext8）：fr 必须是「池外」的素数。
-        # Lean 侧 fOK 要求 gcd(fr, PR)=1，而 PR 是所有 <= POOL_MAX 的素数之积，
-        # 所以 fr 要么是 2（fOK 里特判），要么 > POOL_MAX。
-        # 池一扩大（ext6 124200# -> ext7 157701# -> ext8 436000#），
-        # 原本合法的 fr 就可能落进新加的池区间 -> Lean 侧 certOK 失败
-        # -> blockOK 求值为 false -> 平台核验 CE。
-        # POOL_MAX 由框架的 fOK 反推：fOK = (POOL_MAX+1)^2 - 1。
-        _pool_max = math.isqrt(int(F_LIMIT) + 1) - 1
-        if fr != 2 and fr <= _pool_max:
+        # fr 必须满足 Lean 侧 fOK(fr) —— 见 fr_ok() 的推导。
+        # （2026-12-27 修：老口径要求 fr > 池上界，过严，见 fr_ok 注释。）
+        if not fr_ok(fr, F_LIMIT):
             continue
         bad = False
         for (fp, ep) in prodP:

@@ -125,10 +125,14 @@ def _make_cert(q, verify=True):
             continue
         if fr > F_LIMIT:
             continue
-        # 2026-12-26（ext8）：fr 必须是「池外」的素数（fOK 要求 gcd(fr, PR)=1）。
-        # 池变大后原本合法的 fr 可能落进新池区间 -> Lean 侧 certOK 失败。
-        _pool_max = math.isqrt(int(F_LIMIT) + 1) - 1
-        if fr != 2 and fr <= _pool_max:
+        # fr 必须满足 Lean 侧 fOK(fr)。
+        # 判定统一走 _g.fr_ok()（与 p2m_gen.make_cert 共用一份实现），
+        # 避免两处逻辑漂移。
+        # 2026-12-27 修（part_11 grp12 k1994，洞块 60479867）：老口径
+        # 「fr 必须是池外的素数（fr > 池上界）」**过严** —— Lean 侧 fpool 是分层的
+        # （阶乘层 + PR 层），阶乘层里的小 fr（gcd(fr, k!) = 1）本来完全合法，
+        # 却被判废 -> 证书池缺 q -> 覆盖洞 -> 半节点 h1 永远证不出。
+        if not _g.fr_ok(fr, F_LIMIT):
             continue
         bad = False
         for (fp, ep) in prodP:
