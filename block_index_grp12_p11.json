@@ -15195,7 +15195,7 @@
   {
    "hi": 60477999,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1900",
-   "status": "Open",
+   "status": "Proved",
    "tid": "c074e480-7552-540b-9e70-2160cdc7caa3"
   }
  ],
@@ -15251,7 +15251,7 @@
   {
    "hi": 60478139,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1907",
-   "status": "Open",
+   "status": "Proved",
    "tid": "1752ffdd-0ef6-5810-942e-b455f35bb282"
   }
  ],
@@ -15459,7 +15459,7 @@
   {
    "hi": 60478659,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1933",
-   "status": "Open",
+   "status": "Proved",
    "tid": "d59c0966-7f44-5132-94bb-d10cac079bdd"
   }
  ],
@@ -15587,7 +15587,7 @@
   {
    "hi": 60478979,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1949",
-   "status": "Open",
+   "status": "Proved",
    "tid": "ea2c7878-7a1f-53fa-968b-6e669392a7e3"
   }
  ],
@@ -15603,7 +15603,7 @@
   {
    "hi": 60479019,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1951",
-   "status": "Open",
+   "status": "Proved",
    "tid": "459652d6-9649-543b-91b8-69f0581e29c2"
   }
  ],
@@ -15683,7 +15683,7 @@
   {
    "hi": 60479219,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1961",
-   "status": "Open",
+   "status": "Proved",
    "tid": "29b6e8f0-0d86-5731-908a-379c6702353a"
   }
  ],
@@ -15731,7 +15731,7 @@
   {
    "hi": 60479339,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1967",
-   "status": "Open",
+   "status": "Proved",
    "tid": "e602bff7-62d2-58a2-8955-7e68d51f5a8d"
   }
  ],
@@ -15803,7 +15803,7 @@
   {
    "hi": 60479519,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1976",
-   "status": "Open",
+   "status": "Proved",
    "tid": "e2cf70ce-3bf8-5921-8a0b-15d03f2a3af0"
   }
  ],
@@ -15875,7 +15875,7 @@
   {
    "hi": 60479699,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1985",
-   "status": "Open",
+   "status": "Proved",
    "tid": "1040319c-83c7-5a37-a82f-56612a170e49"
   }
  ],

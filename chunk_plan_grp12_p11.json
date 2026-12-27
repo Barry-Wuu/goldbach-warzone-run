@@ -9972,20 +9972,18 @@
  "grp12_k1994b_h1": {
   "b0": 60479860,
   "emit": "emit_cover20_tight_ext4.py",
-  "fok": "5988285455",
+  "fok": "5988283455",
   "import_fw": "",
-  "link": "s08",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1994b_h1",
+  "link": "",
   "nb": 10,
   "tid": "6d65bd29-d026-53bf-b16e-870daff611b5"
  },
  "grp12_k1994b_h2": {
   "b0": 60479870,
   "emit": "emit_cover20_tight_ext4.py",
-  "fok": "5988285455",
+  "fok": "5988283455",
   "import_fw": "",
-  "link": "s08",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp12_k1994b_h2",
+  "link": "",
   "nb": 10,
   "tid": "de39fb31-24ed-5b8a-8a41-95cc2e3db570"
  },
