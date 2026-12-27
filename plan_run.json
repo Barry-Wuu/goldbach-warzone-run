@@ -1,32 +1,4 @@
 {
- "matrix": [
-  {
-   "key": "grp12_k1994b_h1",
-   "tid": "6d65bd29-d026-53bf-b16e-870daff611b5",
-   "b0": 60479860,
-   "nb": 10,
-   "fok": "5988283455",
-   "emit": "emit_cover20_tight_ext4.py",
-   "import_fw": ""
-  },
-  {
-   "key": "grp12_k1994b_h2",
-   "tid": "de39fb31-24ed-5b8a-8a41-95cc2e3db570",
-   "b0": 60479870,
-   "nb": 10,
-   "fok": "5988283455",
-   "emit": "emit_cover20_tight_ext4.py",
-   "import_fw": ""
-  }
- ],
- "plan": {
-  "grp12_k1994b_h1": {
-   "tid": "6d65bd29-d026-53bf-b16e-870daff611b5",
-   "b0": 60479860
-  },
-  "grp12_k1994b_h2": {
-   "tid": "de39fb31-24ed-5b8a-8a41-95cc2e3db570",
-   "b0": 60479870
-  }
- }
+ "matrix": [],
+ "plan": {}
 }
