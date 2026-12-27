@@ -1,8 +1,8 @@
 {
  "1994": {
   "b0": 60479860,
-  "emit": "emit_cover20_tight_ext8.py",
-  "fok": "190096872000",
+  "emit": "emit_cover20_tight_ext6.py",
+  "fok": "15425888400",
   "halves": [
    {
     "b0": 60479860,
@@ -17,7 +17,7 @@
     "tid": "de39fb31-24ed-5b8a-8a41-95cc2e3db570"
    }
   ],
-  "import_fw": ""
+  "import_fw": "RSFrame_lib"
  },
  "2000": {
   "b0": 60479980,
