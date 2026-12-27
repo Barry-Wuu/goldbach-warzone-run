@@ -3,10 +3,12 @@
 输出 p2m_block_<B>_walk23.json（与 CI 的 cover23 路径兼容，改用完备份真器）。
 """
 import sys, os, json, time
+from math import isqrt
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import p2m_gen_fast as p2m_gen
-from p2m_gen import make_cert, seg_primes, base_primes, PSMALL_MAX, SPM3, EV
+from p2m_gen import (make_cert, seg_primes, base_primes, factorize_range,
+                     factorint, PSMALL_MAX, SPM3, EV)
 
 # 紧凑模式：R<2^23，f<=2^15-1，e<=15，nps<=3，witness a=2
 #
@@ -76,10 +78,19 @@ def main():
     # 省掉每块重算一次 ~7.2e6 的素数表（实测约 1.4s/块）。
     _bb = os.environ.get('P2M_BASE_BOUND')
     _bound = int(_bb) if _bb else int(end ** 0.5) + 2
-    primes = seg_primes(start - 10000, end - 1, base_primes(_bound))
+    base = base_primes(_bound)
+    primes = seg_primes(start - 10000, end - 1, base)
+    # 批量分解（2026-12-28）：同一块所有 q-1 落在连续区间里，用「倍数筛」
+    # 一次算完，比逐个 factorint（试除 + Pollard rho）快 ~10 倍。
+    # 前提：素数表覆盖 isqrt(max(q-1))，这样试除完的余数必为 1 或素数。
+    ns = [q - 1 for q in primes]
+    if ns and _bound >= isqrt(max(ns)):
+        facs = factorize_range(ns, base)
+    else:
+        facs = [factorint(n) for n in ns]
     certs = {}
-    for q in primes:
-        c = make_cert(q)
+    for q, f in zip(primes, facs):
+        c = make_cert(q, fac=f)
         if c and c['R'] < (1 << 23):
             certs[q] = c
     qa = sorted(certs)

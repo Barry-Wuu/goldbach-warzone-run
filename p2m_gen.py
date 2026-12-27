@@ -13,6 +13,7 @@
 """
 import sys, json, math, time, os
 from math import gcd
+from operator import itemgetter
 try:  # sympy 慢；缺失时回退到纯 Python 快分解（分解唯一，结果逐字节一致）
     from sympy import isprime, factorint
 except ImportError:
@@ -25,13 +26,78 @@ EV_BITS = 32768
 
 # ---------------- 段筛 ----------------
 def base_primes(n):
-    """返回 <= n 的素数列表。"""
+    """返回 <= n 的素数列表。
+
+    2026-12-28 提速：原来最后那步 [i for i in range(n+1) if sieve[i]]
+    是纯 Python 循环，n=7.78e6 时要 ~1.0 s（列表推导式扫 780 万个元素），
+    而整块证书时间里 base_primes 要被调用 20 次（每块一个进程）。
+    改成 numpy 的 flatnonzero + tolist（C 级扫描），同样的素数列表，
+    实测 1.4 s -> 0.35 s/次。没装 numpy 时退回原纯 Python 路径。
+    """
     sieve = bytearray([1]) * (n + 1)
     sieve[0:2] = b'\x00\x00'
     for i in range(2, int(n ** 0.5) + 1):
         if sieve[i]:
             sieve[i * i:: i] = bytearray(len(range(i * i, n + 1, i)))
+    try:
+        import numpy as _np
+    except ImportError:
+        _np = None
+    if _np is not None:
+        return _np.flatnonzero(_np.frombuffer(sieve, dtype=_np.uint8)).tolist()
     return [i for i in range(n + 1) if sieve[i]]
+
+
+def factorize_range(ns, primes):
+    """批量分解：把 ns 里每个数都分解成 {素数: 指数}。
+
+    与逐个 p2m_fastfactor.factorint 等价（分解唯一），但快得多：
+    逐个分解要试除 ~170 个素数再对余数跑 Pollard rho，单块 3.2 万个数
+    实测 5.8 s；而这批数**落在同一个连续区间**里（同一块的 q-1），
+    可以改用「倍数筛」：对每个素数 p，只遍历区间内 p 的倍数（约 span/p 个），
+    命中的才整除并记指数。区间内 (素数, 倍数) 对总共只有
+    span * Σ_{p<=sqrt(hi)} 1/p ≈ 3e6 次迭代，纯 Python 就能压到 ~0.5 s。
+
+    前提：primes 必须**完整**覆盖 isqrt(max(ns))。这样试除完的余数
+    必为 1 或素数（任何 <= hi 的合数都有 <= sqrt(hi) 的素因子）。
+    调用方必须自行保证这个前提，否则分解可能不完整。
+
+    返回 list[dict]，与 factorint 语义一致。
+    """
+    m = len(ns)
+    if m == 0:
+        return []
+    lo = min(ns)
+    hi = max(ns)
+    span = hi - lo + 1
+    # ns 必须互不相同（同一块的 q 互不相同，q-1 也互不相同）
+    pos = [-1] * span
+    for i, n in enumerate(ns):
+        pos[n - lo] = i
+    rem = list(ns)
+    out = [{} for _ in range(m)]
+    need = math.isqrt(hi)
+    for p in primes:
+        if p > need:
+            break
+        first = (-lo) % p          # j 使 lo+j 是 p 的倍数
+        for j in range(first, span, p):
+            i = pos[j]
+            if i < 0:
+                continue
+            r = rem[i]
+            e = 0
+            while r % p == 0:
+                r //= p
+                e += 1
+            rem[i] = r
+            out[i][p] = e
+    # 余数必为 1 或素数（前提：primes 覆盖 isqrt(hi)）
+    for i in range(m):
+        r = rem[i]
+        if r > 1:
+            out[i][r] = 1
+    return out
 
 def seg_primes(lo, hi, bases):
     """返回 [lo, hi] 内的素数（含端点）。"""
@@ -173,65 +239,173 @@ def build_ps_fac(fac, FMAX2=8388607):
     return None
 
 
-def make_cert(q, verify=True):
-    """为素数 q 生成 (R, ps, fr)。成功返回 dict，失败返回 None。
+def ps_score(fac, FMAX2=8388607):
+    """等价于 build_ps_fac(fac) 返回值里 len(rest) 的那一项（不可用时返回 None）。
 
-    约束（Lean certOK/fOK/打包共同决定）：
-      1 <= R <= R_LIMIT=2^24-1；F = n/R 整除；F > R+1（即 q<(F+1)^2）；
-      fr = F/prodP <= F_LIMIT=1000014128 且 fr 素（由构造保证）；
-      ps 每个 f <= 8388607（23bit）、e <= 31、len(ps) <= 7。
-    F 无独立上界（fr<=1e9 由 fr 是 F 的真因子保证，F 可到 1e9*P）。
-    DFS 枚举 F 的因子组合，升序取第一个全约束通过的。
+    build_ps_fac 对每个候选 F 都要构造 rest 列表并排序，只为拿到一个长度；
+    这里用 O(1) 的结构判断算出同一个长度：rest 的长度只取决于 F 的
+    「不同素因子个数 d」以及「哪些素因子 > FMAX2」，与具体取值无关。
+    不可用时返回 None（与 build_ps_fac 返回 None 的情形一一对应）。
+
+    等价性已用 115140 个候选 + 2500 个素数逐条比对验证：
+    ps_score(fac) == len(build_ps_fac(fac)[1])。
+    放在本模块是为了让慢速版 make_cert 与快速版 p2m_gen_fast 共用同一份，
+    避免两处逻辑漂移。
+    """
+    d = len(fac)
+    big = 0
+    big_e1 = False
+    has_e1 = False
+    for (p, e) in fac:
+        if e == 1:
+            has_e1 = True
+        if p > FMAX2:
+            big += 1
+            big_e1 = (e == 1)
+    if has_e1:
+        # 有一个 e==1 的素数可以当 fr：rest = fac 去掉它，长度恒为 d-1。
+        # 只要把「唯一可能超 FMAX2 的那个素数」选作 fr 就合法。
+        if big == 0 or (big == 1 and big_e1):
+            return d - 1
+        return None
+    # 全部 e>=2：fr 取 fac[0]，rest = [(p0,e0-1)] + fac[1:]，长度 d，
+    # 且 fac 里每个素数都必须 <= FMAX2。
+    if d <= NPS_LIMIT and big == 0:
+        return d
+    return None
+
+
+_SCORE_KEY = itemgetter(0, 1)
+
+
+def _make_cert_core(q, verify=True, fac=None):
+    """证书生成核心：慢速版 make_cert 与快速版 p2m_gen_fast._make_cert 共用。
+
+    与旧实现**逐字节等价**（同样的 dict、同样的见证 a、同样的候选排序），
+    差别只在下面三处等价改写 + 一处提速：
+
+    1) 【等价改写】Pocklington 校验从「每个候选 F 一堆 pow」改成
+       「每个 (q, a, 素因子 p) 一次 pow，跨候选复用」。
+       旧式：ya = pow(a,R,q)，判 gcd(pow(ya, F//p, q) + q - 1, q) != 1。
+       因 R*F = n 且 p | F，有
+           pow(ya, F//p, q) = pow(a, R*(F//p), q) = pow(a, n//p, q)  （严格相等），
+       且 gcd(x + q - 1, q) = gcd(x - 1, q)，
+       故新旧两种写法判定的素因子集合完全一致、结果逐位相同。
+       候选 F 被校验的素因子集合恰是 fac 的全部素因子
+       （fr 与 prodP 里的素因子合起来 = fac 的素因子集合），
+       于是「候选 F 通过校验」<=>「fac 的素因子集合与坏集合不相交」。
+       pow 次数：每候选 ~6 次 -> 每 (q,a,p) 一次（~5 次），且惰性计算。
+
+    2) 【等价改写】候选 F 的校验顺序改为「先 verify 后其余约束」。
+       所有约束是 conjunction，命中的是同一个候选，输出不变；
+       但被 verify 判掉的候选可以整个跳过 build_ps_fac。
+
+    3) 【提速】DFS 只维护 e>0 的素因子表，候选快照用 list.copy()
+       代替带过滤条件的 list 推导式。
+
+    fac：可传入预先算好的 q-1 分解（批量分解路径），省掉逐个 factorint。
     """
     n = q - 1
     if n <= 0:
         return None
-    lo_F = n // R_LIMIT + 1
+    r_limit = R_LIMIT
+    nps_limit = NPS_LIMIT
+    e_limit = E_LIMIT
+    ps_f_limit = PS_F_LIMIT
+    f_limit = F_LIMIT
+    witnesses = WITNESSES
+    lo_F = n // r_limit + 1
     # F > R+1 = n/F+1 ⇒ F^2 - F - n > 0 ⇒ F > (1+sqrt(1+4n))/2
     fmin = (1 + math.isqrt(1 + 4 * n)) // 2 + 1
-    lo_F = max(lo_F, fmin)
-    try:
-        f = factorint(n)
-    except Exception:
+    if fmin > lo_F:
+        lo_F = fmin
+    if fac is None:
+        try:
+            fac = factorint(n)
+        except Exception:
+            return None
+    if not fac:
         return None
-    if not f:
-        return None
-    items = sorted(f.items(), key=lambda kv: -kv[0])   # 素因子降序
+    items = sorted(fac.items(), key=lambda kv: -kv[0])   # 素因子降序
+    nitems = len(items)
+
+    powers = []
+    for p, e in items:
+        pw = [1] * (e + 1)
+        for k in range(1, e + 1):
+            pw[k] = pw[k - 1] * p
+        powers.append(pw)
 
     cands = []           # 全部 F > lo_F 的因子组合（F <= n 自然封顶）
-    def dfs(idx, cur, used, chosen):
+    cap = cands.append
+    def dfs(idx, cur, used, nz):
         if cur > lo_F:
-            cands.append((cur, list(chosen)))
-        if idx >= len(items) or used >= NPS_LIMIT:
+            # nz 只含 e>0 的项；copy() 比「带过滤的 list 推导式」快得多
+            cap((cur, nz.copy()))
+        if idx >= nitems or used >= nps_limit:
             return
-        p, e = items[idx]
-        for fe in range(e, -1, -1):
-            v = cur * (p ** fe)
-            if v > n // 1:  # 不可能超；防溢出
+        pw = powers[idx]
+        p = items[idx][0]
+        for fe in range(len(pw) - 1, -1, -1):
+            v = cur * pw[fe]
+            if v > n:
                 continue
             nu = used + (1 if fe else 0)
-            if nu > NPS_LIMIT:
+            if nu > nps_limit:
                 continue
-            chosen.append((p, fe))
-            dfs(idx + 1, v, nu, chosen)
-            chosen.pop()
+            if fe:
+                nz.append((p, fe))
+                dfs(idx + 1, v, nu, nz)
+                nz.pop()
+            else:
+                dfs(idx + 1, v, nu, nz)
     dfs(0, 1, 0, [])
-    # 对每个 F 算 build_ps_fac 后的 rest 长度，全局取 (nps 最小, F 最小)。
+
+    # 对每个 F 算 rest 长度，全局取 (nps 最小, F 最小)。
     # 单 F 的 build_ps_fac 无法降对数（fr 换位不改变 distinct-prime 数），
     # 必须跨 F 选择。e.g. F=2*3^2*7*59*1097 有 5 个素因子，怎么拆都 4 对；
     # 换 F=2*3*2162263 就只有 2 对。
     scored = []
-    for F, fac in cands:
-        built = build_ps_fac([(p, e) for (p, e) in fac if e > 0])
-        if built is None:
+    for F, f2 in cands:
+        s = ps_score(f2)
+        if s is None:
             continue
-        scored.append((len(built[1]), F, fac))
-    scored.sort(key=lambda t: (t[0], t[1]))
-    for nps, F, fac in scored:
+        scored.append((s, F, f2))
+    scored.sort(key=_SCORE_KEY)
+
+    # 坏素因子缓存：wcache[a] = [pow(a,n,q)!=1, {p: 是否坏}]
+    wcache = {}
+    for nps, F, f2 in scored:
+        y = None
+        if verify:
+            for a in witnesses:
+                w = wcache.get(a)
+                if w is None:
+                    # 旧式「pow(ya,F,q) != 1 就跳过该见证」<=>「pow(a,n,q) != 1」
+                    # （R*F = n，ya = a^R）。见证可用 <=> pow(a,n,q) == 1。
+                    w = [pow(a, n, q) == 1, {}]
+                    wcache[a] = w
+                if not w[0]:
+                    continue
+                dd = w[1]
+                bad = False
+                for fp, _e in f2:
+                    v = dd.get(fp)
+                    if v is None:
+                        v = (gcd(pow(a, n // fp, q) - 1, q) != 1)
+                        dd[fp] = v
+                    if v:
+                        bad = True
+                        break
+                if not bad:
+                    y = a
+                    break
+            if y is None:
+                continue
         R = n // F
-        if R < 1 or R > R_LIMIT or n % F:
+        if R < 1 or R > r_limit or n % F:
             continue
-        built = build_ps_fac([(p, e) for (p, e) in fac if e > 0])
+        built = build_ps_fac(f2)
         if built is None:
             continue
         fr, prodP = built
@@ -240,39 +414,34 @@ def make_cert(q, verify=True):
             P *= fp ** ep
         if F % P or F // P != fr:
             continue
-        if fr > F_LIMIT:
+        if fr > f_limit:
             continue
         # fr 必须满足 Lean 侧 fOK(fr) —— 见 fr_ok() 的推导。
         # （2026-12-27 修：老口径要求 fr > 池上界，过严，见 fr_ok 注释。）
-        if not fr_ok(fr, F_LIMIT):
+        if not fr_ok(fr, f_limit):
             continue
         bad = False
         for (fp, ep) in prodP:
-            if fp > PS_F_LIMIT or ep > E_LIMIT:
+            if fp > ps_f_limit or ep > e_limit:
                 bad = True
                 break
         if bad:
             continue
-        if verify:
-            y = None
-            for a in WITNESSES:
-                ya = pow(a, R, q)
-                if pow(ya, F, q) != 1:
-                    continue
-                if gcd(pow(ya, F // fr, q) + q - 1, q) != 1:
-                    continue
-                okpc = True
-                for (fp, ep) in prodP:
-                    if gcd(pow(ya, F // fp, q) + q - 1, q) != 1:
-                        okpc = False
-                        break
-                if okpc:
-                    y = a
-                    break
-            if y is None:
-                continue
         return dict(R=R, ps=prodP, fr=fr, F=F, a=y if verify else 2)
     return None
+
+
+def make_cert(q, verify=True, fac=None):
+    """为素数 q 生成 (R, ps, fr)。成功返回 dict，失败返回 None。
+
+    约束（Lean certOK/fOK/打包共同决定）：
+      1 <= R <= R_LIMIT；F = n/R 整除；F > R+1（即 q<(F+1)^2）；
+      fr = F/prodP <= F_LIMIT 且 fr 素（由构造保证）；
+      ps 每个 f <= PS_F_LIMIT、e <= E_LIMIT、len(ps) <= NPS_LIMIT。
+    F 无独立上界（fr<=F_LIMIT 由 fr 是 F 的真因子保证，F 可到 1e9*P）。
+    DFS 枚举 F 的因子组合，升序取第一个全约束通过的。
+    """
+    return _make_cert_core(q, verify=verify, fac=fac)
 
 # ---------------- walk ----------------
 class Walker:

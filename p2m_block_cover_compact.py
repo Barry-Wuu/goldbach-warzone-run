@@ -3,10 +3,12 @@
 输出 p2m_block_<B>_walk23.json（与 CI 的 cover23 路径兼容，改用完备份真器）。
 """
 import sys, os, json, time
+from math import isqrt
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import p2m_gen
-from p2m_gen import make_cert, seg_primes, base_primes, PSMALL_MAX, SPM3, EV
+from p2m_gen import (make_cert, seg_primes, base_primes, factorize_range,
+                     factorint, PSMALL_MAX, SPM3, EV)
 
 # 紧凑模式：R<2^23，f<=2^15-1，e<=15，nps<=3，witness a=2
 p2m_gen.R_LIMIT = (1 << 23) - 1
@@ -52,10 +54,18 @@ def main():
     t0 = time.time()
     print('block b=%d [%d,%d)' % (B, start, end), flush=True)
 
-    primes = seg_primes(start - 10000, end - 1, base_primes(int(end ** 0.5) + 2))
+    _bound = int(end ** 0.5) + 2
+    base = base_primes(_bound)
+    primes = seg_primes(start - 10000, end - 1, base)
+    # 批量分解：倍数筛一次算完所有 q-1 的分解（见 cover_fast 版注释）。
+    ns = [q - 1 for q in primes]
+    if ns and _bound >= isqrt(max(ns)):
+        facs = factorize_range(ns, base)
+    else:
+        facs = [factorint(n) for n in ns]
     certs = {}
-    for q in primes:
-        c = make_cert(q)
+    for q, f in zip(primes, facs):
+        c = make_cert(q, fac=f)
         if c and c['R'] < (1 << 23):
             certs[q] = c
     qa = sorted(certs)
