@@ -420,12 +420,14 @@ def main():
                             pass
         except Exception as e:
             log('旧 plan 读取失败（忽略）: %r' % (repr(e)[:80],))
+        processed = set()
         for s in range(1, NLINK + 1):
             first = 1 + (s - 1) * NCHUNK
             ks_all = [k for k in range(first, first + NCHUNK) if k >= a.start]
             part = [k for k in ks_all
                     if not (ext_segs and EXT.covered_by_external(BASE + (k - 1) * CHUNK, CHUNK, ext_segs))]
             n_cov_skip += len(ks_all) - len(part)
+            processed.update(part)
             for i in range(0, len(part), BATCH):
                 ks = part[i:i + BATCH]
                 # 「已经有的节点不用建」：区间上已有节点就直接复用（只登记，不新建）。
@@ -503,6 +505,7 @@ def main():
     # --stage links 时 chunk 阶段没跑，made 未定义；收尾无条件引用会 UnboundLocalError。
     made = locals().get('made', [])
     reused = locals().get('reused', {})
+    processed = locals().get('processed', set())
     # 吸收的 label 可能对应 s05b 等后缀节点：用 bootstrap 写的 name map 找回真实全名
     nm_path = os.path.join(WD, '%s_link_names%s.json' % (GRP, _suf))
     name_map = json.load(open(nm_path, encoding='utf-8')) if os.path.exists(nm_path) else {}
@@ -547,9 +550,57 @@ def main():
     json.dump(links, open(LINKS, 'w', encoding='utf-8'), indent=1, sort_keys=True)
 
     ids_out = {}
+    unresolved = []
     for key, nm in chunk_ids.items():
         if nm in tids:
             ids_out[key] = tids[nm]
+        else:
+            unresolved.append((key, nm))
+    # 2026-12-27 grp14 事故：k1665 的 publish job **静默失败**（那批提交报
+    # "25 queued, 0 errors"，平台侧最终没落地），名字搜不到 tid ->
+    # 这一条被静默丢掉：ids 1999 条、plan 1999 条；
+    # 而 s07 的 250 个 chunk 正好少一个 -> sweep 凑不齐件数 ->
+    # s07 的 sketch 永远投不出去 -> s07 永远 Open。
+    # 现在：解析不到的先按**旧登记**兜底，再按**区间**找节点；
+    # 仍然找不到的明确报警 + 落盘，不再无声消失。
+    recovered = 0
+    for key, nm in list(unresolved):
+        old = (ids or {}).get(key)
+        if old:
+            ids_out[key] = old
+            recovered += 1
+            unresolved.remove((key, nm))
+            continue
+        try:
+            k = int(key.rstrip('b'))
+        except Exception:
+            continue
+        nm2 = find_range_node(k)
+        if nm2:
+            t2 = find_tid(nm2)
+            if t2:
+                ids_out[key] = t2
+                recovered += 1
+                unresolved.remove((key, nm))
+    if recovered:
+        log('兜底找回 %d 个 chunk 的 tid（旧登记或按区间检索）' % recovered)
+    if unresolved:
+        log('!! 有 %d 个 chunk 没能解析出 tid（平台侧可能没建成功）：%s'
+            % (len(unresolved), ', '.join(k for k, _ in unresolved[:40])))
+    # 完整性核对：本轮处理过的 chunk（已排除外部已证覆盖）必须都有登记。
+    missing = sorted(k for k in processed
+                     if ('%04d' % k) not in ids_out and ('%04db' % k) not in ids_out)
+    if missing:
+        log('!! 完整性核对：处理了 %d 个 chunk，ids 只有 %d 条，缺 %d 个：%s'
+            % (len(processed), len(ids_out), len(missing),
+               ', '.join('k%04d' % k for k in missing[:40])))
+    try:
+        json.dump({'missing': ['k%04d' % k for k in missing],
+                   'unresolved': [k for k, _ in unresolved]},
+                  open(os.path.join(WD, 'missing_chunks%s.json' % _suf), 'w',
+                       encoding='utf-8'), indent=1)
+    except Exception as e:
+        log('missing_chunks 写盘失败 %r' % (repr(e)[:80],))
     json.dump(ids_out, open(IDS, 'w', encoding='utf-8'), indent=1, sort_keys=True)
     log('ids: %d，links: %d' % (len(ids_out), len([v for v in links.values() if v])))
 

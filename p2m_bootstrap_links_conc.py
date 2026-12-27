@@ -196,6 +196,53 @@ def pick_by_interval(cands, s):
                                         len(c[0]), c[0]))[0]
 
 
+NEEDS_SKETCH = {}   # {label: {...}}：节点已存在，但既无 children 也无 sketch
+
+
+def link_health(tid):
+    """体检：这个 link 节点有没有 chunk children、有没有 sketch 提交。
+
+    2026-12-27 grp14 s07 事故：节点建出来了，却**从没提交过 sketch**，
+    分解树上 0 个 chunk children —— 它的 250 个 chunk 永远注册不上，
+    父节点永远 Open。而 one() 命中同区间已有节点就「吸收」返回、不会再提
+    任何东西，于是没有任何 workflow 会再碰它。
+    返回 (n_children, n_sketch)；查询失败时对应项为 None。
+    """
+    kids = None
+    try:
+        d = prep.g('/theorems/%s/decompositions' % tid)
+        n = 0
+        for dec in (d.get('decompositions') or []):
+            n = max(n, len([c for c in (dec.get('children') or []) if c.get('theorem_name')]))
+        kids = n
+    except Exception:
+        pass
+    ns = None
+    try:
+        subs = prep.g('/theorems/%s/submissions?limit=20' % tid).get('submissions') or []
+        ns = len([s for s in subs
+                  if s.get('status') in ('SKETCH_ACCEPTED', 'ACCEPTED', 'PENDING')])
+    except Exception:
+        pass
+    return kids, ns
+
+
+def note_existing(label, nm, tid):
+    """复用/命中已有 link 节点时做一次体检。
+
+    没有 children 也没有 sketch 的，记进 needs_sketch 清单并报警：
+    sweep 那边（p2m_sweep.sketch_missing）负责真正补投 sketch，
+    清单只是让「节点在、义务不在」这件事可见，而不是无声卡死。
+    """
+    kids, ns = link_health(tid)
+    if kids == 0 and (ns or 0) == 0:
+        with LOCK:
+            NEEDS_SKETCH[label] = {'tid': tid, 'name': nm, 'children': kids, 'sketch': ns}
+        log('!! %s：节点已存在但 0 个 chunk children、也没有 sketch 提交（tid %s）'
+            ' —— 需 sweep 补投 sketch，否则该 link 永远收不了口' % (label, tid))
+    return kids, ns
+
+
 def one(s):
     label = 's%02d' % s
     lo = prep.link_b0(s)
@@ -206,6 +253,7 @@ def one(s):
         nm, tid, st = hit
         with LOCK:
             LINK_NAMES[label] = nm
+        note_existing(label, nm, tid)
         return label, tid, 'absorbed(%s)%s' % (nm[len(prep.PREFIX):], ':' + st if st else '')
     # 2) 平台无同区间节点 → 新建，名字后缀阶梯 plain -> b -> c ...
     for suf in ('', 'b', 'c', 'd', 'e'):
@@ -215,6 +263,7 @@ def one(s):
             if link_range_ok(t, lo, hi):
                 with LOCK:
                     LINK_NAMES[label] = nm
+                note_existing(label, nm, t)
                 return label, t, ('found' if not suf else 'found-' + suf)
             log('%s: 同名节点区间不符（期望 [%d,%d)），换后缀' % (nm, lo, hi))
             continue
@@ -225,6 +274,7 @@ def one(s):
                 if link_range_ok(t, lo, hi):
                     with LOCK:
                         LINK_NAMES[label] = nm
+                    note_existing(label, nm, t)
                     return label, t, ('found-after-already' if not suf else 'found-after-already-' + suf)
                 log('%s: already 的节点区间也不符，换后缀' % nm)
                 continue
@@ -282,6 +332,14 @@ def main():
     # label -> 真实 theorem_name（吸收来的可能是 s05b，link_nodes / 父归约 import 必须用它）
     nm_path = os.path.join(WD, '%s_link_names%s.json' % (prep.GRP, prep._suf))
     save_json(nm_path, LINK_NAMES)
+    # 「节点在、义务不在」的 link（0 children + 无 sketch）：写机读清单，
+    # sweep 那边的 sketch_missing 负责真正补投；清单让这件事不再无声。
+    ns_path = os.path.join(WD, '%s_link_needs_sketch%s.json' % (prep.GRP, prep._suf))
+    save_json(ns_path, NEEDS_SKETCH)
+    if NEEDS_SKETCH:
+        log('!! needs_sketch：%s（已写 %s）—— 这些 link 节点已存在但既无 chunk children '
+            '也无 sketch 提交，需要 sweep 补投 sketch'
+            % (', '.join(sorted(NEEDS_SKETCH)), os.path.basename(ns_path)))
     log('DONE links=%d/%d open=%d failed=%s' % (len(saved), prep.NLINK, len(openl), fails))
     if fails or len(saved) < prep.NLINK:
         sys.exit(1)

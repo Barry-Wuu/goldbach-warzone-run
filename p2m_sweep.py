@@ -287,6 +287,45 @@ def fetch_solution(sid):
     return (d or {}).get('content') or ''
 
 
+_PLAN_CHUNKS = {}
+
+
+def _plan_chunks():
+    """plan 文件里的 chunk 登记：{k(整数): entry}。ids 缺号时的兜底来源。
+
+    plan 由 prep / dispatch 维护，记录每个 chunk 的 b0 / name / tid / link；
+    ids 文件偶尔会少一条（写回时那一条的 publish job 没在平台上落地，
+    名字搜不到 tid，就被静默丢掉），这时 link 的 chunk 集合就凑不齐 ->
+    sketch 永远投不出去 -> link 永远 Open。
+    """
+    global _PLAN_CHUNKS
+    if _PLAN_CHUNKS:
+        return _PLAN_CHUNKS
+    out = {}
+    try:
+        d = json.load(open(PLAN, encoding='utf-8'))
+    except Exception as e:
+        log('plan 兜底读取失败: %r' % (repr(e)[:100],))
+        d = {}
+    for key, ent in (d or {}).items():
+        if not isinstance(ent, dict) or not ent.get('tid'):
+            continue
+        m = re.search(r'_k(\d+)(b?)$', key)
+        if not m:
+            continue
+        k = int(m.group(1))
+        isb = bool(m.group(2))
+        cur = out.get(k)
+        if cur is not None and (not cur.get('_isb') or isb):
+            continue          # 已有 plain（或同优先级）就不换
+        e2 = dict(ent)
+        e2['_isb'] = isb
+        out[k] = e2
+    _PLAN_CHUNKS = out
+    log('plan 兜底索引：%d 个 chunk 登记' % len(out))
+    return out
+
+
 def expected_chunks(label, tid, ids):
     """link 的 25 个 chunk。
 
@@ -311,6 +350,15 @@ def expected_chunks(label, tid, ids):
                         'b0': GRPBASE + (int(m.group(1).rstrip('b')) - 1) * CHUNK})
     if len(out) != NCHUNK:
         out = []
+        # ids 缺号时从 plan 兜底（plan 记着每个 chunk 的 b0/name/tid/link）。
+        # 2026-12-27 grp14 事故：all_grp14_ids_p11.json 少了一条 1665（prep 写回时
+        # 那一条的 publish job 静默失败、名字搜不到 tid，被**静默丢掉**），
+        # 于是 s07 只凑齐 249/250 个 chunk -> 下面 sketch_missing 的
+        # len(items) < NCHUNK 判定成立 -> s07 的 sketch 永远不投 ->
+        # s07 的 children 恒为 0 -> 父节点永远 Open。
+        # 现在 ids 缺号会退到 plan 再找一次，plan 也缺才报出来（不再无声）。
+        plan_by_k = _plan_chunks()
+        n_plan = 0
         for i in range(NCHUNK):
             k = first + i
             # ids 的 key 是节点名里的数字段（补零形如 '0026'），
@@ -321,6 +369,16 @@ def expected_chunks(label, tid, ids):
                                 'status': None, 'tid': ids.get(cand),
                                 'b0': GRPBASE + (k - 1) * CHUNK})
                     break
+            else:
+                pe = plan_by_k.get(k)
+                if pe and pe.get('tid'):
+                    n_plan += 1
+                    out.append({'name': pe.get('name') or (prefix() + 'k%04d' % k),
+                                'k': '%04d' % k,
+                                'status': None, 'tid': pe.get('tid'),
+                                'b0': pe.get('b0') or (GRPBASE + (k - 1) * CHUNK)})
+        if n_plan:
+            log('link %s：%d 个 chunk 的 ids 缺号，已用 plan 兜底' % (label, n_plan))
     # 同区间的平行节点：优先用「无 b」的那个（已证就吸收，没证就证它）。
     return prefer_plain_chunks(out)
 
@@ -609,6 +667,7 @@ def sketch_missing(links, ids):
         items = expand_split(expected_chunks(label, tid, ids))
         b0 = GRPBASE + (s - 1) * LINK_BLOCKS
         span = NCHUNK * CHUNK
+        first_k = 1 + (s - 1) * NCHUNK
         # 吸收外部已 Proved link 段（别人已证好的区间直接 exact 外部定理，不再等/证其中 chunk）。
         # 若合并失败（区间不能连续覆盖）或 chunk 本身不齐且无吸收，走原护栏跳过。
         try:
@@ -627,6 +686,25 @@ def sketch_missing(links, ids):
                 % (label, len(items), sum(1 for x in items if x.get('ext')), len(merged[1])))
         elif len(items) < NCHUNK or sum(int(it.get('nb') or CHUNK) for it in items) != span:
             done[label] = 'pieces=%d' % len(items)
+            # 件数不够就静默跳过，是「link 永远收不了口」的头号成因
+            # （2026-12-27 grp14 s07：ids 少一条 1665 -> 只凑齐 249/250 ->
+            #  sketch 从未提交、children 恒为 0，而日志里看不出任何异常）。
+            # 现在明确报出缺哪几个 k。
+            have = set()
+            for it in items:
+                m2 = re.match(r'^(\d+)', str(it.get('k') or ''))
+                if m2:
+                    have.add(int(m2.group(1)))
+            miss = [k for k in range(first_k, first_k + NCHUNK) if k not in have]
+            log('sketch %s：chunk 件数不足（%d/%d），本轮不投 sketch；缺 %d 个：%s'
+                % (label, len(items), NCHUNK, len(miss),
+                   ', '.join('k%04d' % k for k in miss[:30])))
+            try:
+                kids = active_children(tid)
+            except Exception:
+                kids = []
+            if not kids:
+                log('sketch %s：link 树上 0 个 chunk children 且无 sketch 提交 -> 该 link 永远收不了口，先补齐上面缺的 chunk' % label)
             continue
         # 提交前自检：块区间链必须连续覆盖本 link，否则线上 omega 必 CE —— 不投。
         bad = check_chain(items, b0)
