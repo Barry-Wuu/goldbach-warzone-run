@@ -11883,7 +11883,7 @@
   {
    "hi": 60509719,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1486",
-   "status": "Open",
+   "status": "Proved",
    "tid": "6bcade9b-1506-548b-81bb-9f2b885a122d"
   }
  ],
@@ -11915,7 +11915,7 @@
   {
    "hi": 60509799,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1490",
-   "status": "Open",
+   "status": "Proved",
    "tid": "71bea8b1-635a-5885-b454-cc2aa8f980c7"
   }
  ],
@@ -11939,7 +11939,7 @@
   {
    "hi": 60509859,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1493",
-   "status": "Open",
+   "status": "Proved",
    "tid": "fc8cea16-d9d6-5de7-a6c8-81639f7f3133"
   }
  ],
@@ -12307,7 +12307,7 @@
   {
    "hi": 60510779,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1539",
-   "status": "Open",
+   "status": "Proved",
    "tid": "71589101-b465-5fe4-86d2-8af13a511ad8"
   }
  ],
@@ -13939,7 +13939,7 @@
   {
    "hi": 60514859,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1743",
-   "status": "Open",
+   "status": "Proved",
    "tid": "64ab33b9-a675-5b28-abeb-427253464e10"
   }
  ],
@@ -13947,7 +13947,7 @@
   {
    "hi": 60514879,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1744",
-   "status": "Open",
+   "status": "Proved",
    "tid": "08d94a03-ff2c-5e88-909d-70b40504a0db"
   }
  ],
@@ -14139,7 +14139,7 @@
   {
    "hi": 60515359,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1768",
-   "status": "Open",
+   "status": "Proved",
    "tid": "a4fd9628-01c1-5526-9a0c-98b321b735d0"
   }
  ],
@@ -14147,7 +14147,7 @@
   {
    "hi": 60515379,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1769",
-   "status": "Open",
+   "status": "Proved",
    "tid": "df2c3d34-713a-56f4-8dcc-8c3ab209e993"
   }
  ],
@@ -14155,7 +14155,7 @@
   {
    "hi": 60515399,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1770",
-   "status": "Open",
+   "status": "Proved",
    "tid": "0c268cf7-0259-5789-95d6-bad5b84e46d0"
   }
  ],
@@ -14219,7 +14219,7 @@
   {
    "hi": 60515559,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1778",
-   "status": "Open",
+   "status": "Proved",
    "tid": "d4437dc0-d847-5a62-a4a6-a42c63c719b7"
   }
  ],
@@ -14283,7 +14283,7 @@
   {
    "hi": 60515719,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1786",
-   "status": "Open",
+   "status": "Proved",
    "tid": "295fde28-abb9-5e41-afcc-0a0706db19fd"
   }
  ],
@@ -14363,7 +14363,7 @@
   {
    "hi": 60515919,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1796",
-   "status": "Open",
+   "status": "Proved",
    "tid": "e6d76494-9568-5957-a887-cc5948a4b63b"
   }
  ],
@@ -14443,7 +14443,7 @@
   {
    "hi": 60516119,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1806",
-   "status": "Open",
+   "status": "Proved",
    "tid": "fefcf6df-a10b-5040-808e-2eb6e52f4305"
   }
  ],
@@ -14515,7 +14515,7 @@
   {
    "hi": 60516299,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1815",
-   "status": "Open",
+   "status": "Proved",
    "tid": "ad3a573b-bced-5bf4-9064-4e5e33dd685e"
   }
  ],
@@ -14587,7 +14587,7 @@
   {
    "hi": 60516479,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp13_k1824",
-   "status": "Open",
+   "status": "Proved",
    "tid": "2e94d589-f742-59fa-9f67-a7b788b9e4a5"
   }
  ],
