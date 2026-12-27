@@ -580,9 +580,17 @@ def wrapper_solution(plain_tid, halves):
     fs = t.get('formal_statement') or ''
     if 'by sorry' not in fs:
         return None
+    # 平台的题面（formal_statement）是 'namespace Richstein2001 / theorem <全名> ... /
+    # end Richstein2001'，但 **solution 文件约定顶层定理叫 solution**
+    # ——既有 chunk 产物（emit_cover20_tight_ext*.py）就是这么写的。
+    # 2026-12-27 实测：沿用全名会被判 WA
+    #   'Your proof does not match the target type: Unknown identifier solution'。
+    body = re.sub(r'^\s*namespace\s+\S+\s*$', '', fs, flags=re.M)
+    body = re.sub(r'^\s*end\s+\S+\s*$', '', body, flags=re.M)
+    body = re.sub(r'theorem\s+\S+', 'theorem solution', body, count=1)
     h1, h2 = halves[0], halves[1]
-    n1 = PREPM.short(h1.get('name') or '')
-    n2 = PREPM.short(h2.get('name') or '')
+    n1 = (h1.get('name') or '').strip()
+    n2 = (h2.get('name') or '').strip()
     if not n1 or not n2:
         return None
     mid = int(h2.get('b0') or 0)
@@ -605,7 +613,7 @@ def wrapper_solution(plain_tid, halves):
         if not nm:
             return None
         imports.append('import Theorems.Thm_' + nm)
-    return chr(10).join(imports) + chr(10) + fs.replace('by sorry', proof)
+    return chr(10).join(imports) + chr(10) + body.replace('by sorry', proof)
 
 
 def submit_wrapper_if_ready(key):
