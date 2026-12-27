@@ -719,8 +719,12 @@ def main():
             log('轮询出错: %r' % (e,))
         # 编译超时的 chunk -> 拆成两个 10 块半节点（用户 2026-12-27 授权）。
         # 「一次性通过、未超时的 20 块节点不拆」由 scan_timeout_chunks 的口径保证。
+        # 这里给一份**独立的**子预算：上面的出洞扫描要抓失败 job 的日志，可能
+        # 吃掉大半预算，wrapper 收口不能被它饿死（否则半节点证完了 plain 节点
+        # 永远收不掉，link 就卡在那）。
         try:
-            run_timeout_split(deadline)
+            sub = int(os.environ.get('P2M_TIMEOUT_SPLIT_BUDGET', '300'))
+            run_timeout_split(time.time() + sub)
         except Exception as e:
             log('超时拆块出错: %r' % (e,))
         if not a.loop:
