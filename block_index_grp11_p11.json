@@ -9859,7 +9859,7 @@
   {
    "hi": 60424659,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1233",
-   "status": "Open",
+   "status": "Proved",
    "tid": "0dcee67b-5324-5796-9d85-3a59d03faa6b"
   }
  ],
@@ -10371,7 +10371,7 @@
   {
    "hi": 60425939,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1297",
-   "status": "Open",
+   "status": "Proved",
    "tid": "c4144c4f-13fa-571e-b3b8-cdc5a0d604a3"
   }
  ],
@@ -12523,7 +12523,7 @@
   {
    "hi": 60431319,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1566",
-   "status": "Open",
+   "status": "Proved",
    "tid": "557c93b6-ab89-5ff0-9a5e-b071bd171eb4"
   }
  ],
@@ -13811,7 +13811,7 @@
   {
    "hi": 60434539,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1727",
-   "status": "Open",
+   "status": "Proved",
    "tid": "8571138c-fd01-5c0f-b134-16b2e4409a57"
   }
  ],
@@ -14379,7 +14379,7 @@
   {
    "hi": 60435959,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1798",
-   "status": "Open",
+   "status": "Proved",
    "tid": "3e8dc382-77ed-5c7b-a438-7dde0d26e20f"
   }
  ],
@@ -14603,7 +14603,7 @@
   {
    "hi": 60436519,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1826",
-   "status": "Open",
+   "status": "Proved",
    "tid": "ad47d3ec-8b9c-51c7-8729-79a9b250c9af"
   }
  ],
@@ -14611,7 +14611,7 @@
   {
    "hi": 60436539,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1827",
-   "status": "Open",
+   "status": "Proved",
    "tid": "098ae3c1-3f40-57bf-aa4d-30ba9f23c93a"
   }
  ],
@@ -15323,7 +15323,7 @@
   {
    "hi": 60438319,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1916",
-   "status": "Open",
+   "status": "Proved",
    "tid": "496ad3d6-63ba-5e5c-9ce4-f3b03a4771d3"
   }
  ],
@@ -15395,7 +15395,7 @@
   {
    "hi": 60438499,
    "name": "segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp11_k1925",
-   "status": "Open",
+   "status": "Proved",
    "tid": "1d27ba2a-1293-5c85-ba74-3bf0c87fab6e"
   }
  ],
