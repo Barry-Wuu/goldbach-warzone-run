@@ -1,0 +1,42 @@
+{
+ "s01": {
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_s01",
+  "tid": "3d8ad6fd-4ed8-550d-9beb-4b9162cb6564",
+  "status": "Open"
+ },
+ "s02": {
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_s02",
+  "tid": "1c75fd19-4ee5-5da1-bef1-789a318e68ab",
+  "status": "Open"
+ },
+ "s03": {
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_s03",
+  "tid": "dcc1eb31-bd7f-5bc6-8b53-c4c59406ccab",
+  "status": "Open"
+ },
+ "s04": {
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_s04",
+  "tid": "9de88b71-581b-5eba-9b27-66bb3b75c258",
+  "status": "Open"
+ },
+ "s05": {
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_s05",
+  "tid": "eb480cb1-93fc-5d4d-8a4e-eccedcb4f73b",
+  "status": "Open"
+ },
+ "s06": {
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_s06",
+  "tid": "b3368072-c5de-5f08-9896-0fc479542f09",
+  "status": "Open"
+ },
+ "s07": {
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_s07",
+  "tid": "fce1d3db-2e4d-5693-b3cf-b7bc8f72540d",
+  "status": "Open"
+ },
+ "s08": {
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp14_s08",
+  "tid": "5aa52032-4be5-5b24-9414-b725301538df",
+  "status": "Open"
+ }
+}
