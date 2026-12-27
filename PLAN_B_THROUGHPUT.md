@@ -270,9 +270,12 @@ ext6 的 emit 走 import 分支（`emit_cover20_tight_idx.py`：`IMPORT_FW` 默�
 → 动它大概率净亏，不动。
 
 **10 块/chunk（模块减半 → 编译时间减半 → 300 s 超时基本消失）**：
-这是唯一能真正解决 11.4 那三类失败的方向，但它要求平台的 link 分解从
-「8 link × 250 chunk × 20 块」改成「8 link × 500 chunk × 10 块」，
-等于**重建 chunk plan**，且与红线冲突（不重建 chunk plan / 不动在飞战区结构）→ **不做**。
+**整组**改法（平台的 link 分解从「8 link × 250 chunk × 20 块」改成
+「8 link × 500 chunk × 10 块」）等于**重建 chunk plan**，与红线冲突 → 不做。
+
+但用户 2026-12-27 给了更窄的授权：**只拆真正卡在 300 s 编译超时上的 chunk**
+（一次性通过、未超时的 20 块节点保持原样）。这条用**按 chunk 的局部替换**
+实现，不重建 plan —— 见第 12 节。
 
 ### 11.7 结论
 
@@ -281,3 +284,71 @@ ext6 的 emit 走 import 分支（`emit_cover20_tight_idx.py`：`IMPORT_FW` 默�
 3. 我们能吃下的损失已经吃下；剩下 26–50% 的拒收是平台侧容量问题，不是流水线问题。
 4. 真正剩下的杠杆是**每块证明数据的大小**（44 KB/块）—— 属于数据编码工程，
    不是配置改动，需要单独立项；本轮不做。
+
+## 12. 追加：按 chunk 自适应拆分（2026-12-27 用户授权）
+
+### 12.1 触发口径：只拆「正卡在编译超时上」的 chunk
+
+| 该 chunk **最新一条**平台提交 | 动作 |
+|---|---|
+| 失败且报 `Module compilation timed out after 300s`，节点仍 Open | **拆**：建两个 10 块半节点并登记 |
+| PENDING（重试在飞） | 不动，等下一轮裁决 |
+| ACCEPTED（节点已 Proved） | 不拆 |
+| 失败但不是编译超时（guard 词法失败 / 验证超时） | 不拆（病因不同，拆了没用） |
+
+「只看最新一条」是关键：编译超时是**平台负载的瞬时现象**。实测 2026-12-27
+最近 1000 条提交里 11 次编译超时，对应的 10 个 chunk **全部最终 Proved**
+（重试就成了）。所以先让重试说话，重试也压不住才拆。
+
+检测只能从**平台提交流**读，不能扫 CI 日志：chunk 作业用 `WAIT_SEC=0` +
+`NOWAIT`，提交完就退出（runner 立刻放给下一个 chunk），平台的编译裁决
+~300 s 后才到 —— 那时 job 早就没了，超时根本不会出现在 CI 日志里。
+
+### 12.2 收口方式：wrapper，不动 link 的 sketch
+
+拆完之后 link 仍然 import 原来那个 plain 20 块节点 ——
+**分解树与义务口径一个字节都不变**。plain 节点的证明换成一个 921 B 的 wrapper：
+
+```lean
+  intro n hn
+  rcases Nat.lt_or_ge b <half2.b0> with h | h
+  · exact ..._kXXXXb_h1 b hb (by omega) (by omega) n hn
+  · exact ..._kXXXXb_h2 b hb (by omega) (by omega) n hn
+```
+
+不用「link 的 sketch 改成 import 半节点」的理由：那要平台重验整条归约
+（251 个 import，编译 ~150 s），还多一个「新旧两套 children 并存」的过渡窗口。
+wrapper 只动 chunk 这一个节点，代价是一次几乎瞬时的提交。
+
+半节点的定理就是 plain 定理按半段切分（hlo/hhi 各自 10 块），
+`Nat.lt_or_ge` 分支后 `exact + omega` 直接对上：分支 1 拿到
+「父 hlo + b < 半块界」，分支 2 拿到「半块界 <= b + 父 hhi」，
+正好是各自半节点要的 hlo/hhi。
+
+### 12.3 半节点用哪个池
+
+拆块原因是**模块体积**，不是覆盖洞 → 半节点沿用原 chunk 同一个池
+（ext6：fOK 15425888400、框架 `Def_RSFrame_lib`），只把块数减半。
+若像覆盖洞场景那样改用 ext4（池 77383#，更窄），半节点反而可能出洞。
+
+模块体积：20 块 ~810–880 KB → 10 块 ~440 KB，编译时间约减半。
+
+### 12.4 代码落点
+
+- `p2m_auto_split.py`
+  - `scan_timeout_chunks()`：读平台提交流最新一条，认编译超时；
+  - `ensure_split_timeout()`：建两个半节点 + 登记（`TIMEOUT_SPEC` = ext6）；
+  - `wrapper_solution()` / `submit_wrapper_if_ready()`：取平台原始
+    `formal_statement` 填上 wrapper 证明并提交；
+  - `sweep_wrappers()`：与触发源**解耦** —— 任何拆块（含覆盖洞拆的）
+    走到「半节点证完」都会自动把 plain 节点收口。
+- `p2m_dispatch.py`：派工护栏 —— plain 节点已 Proved 时不再派半节点
+  （省掉两个白跑的 10 块作业）。
+
+### 12.5 与红线的边界
+
+- **不重建 chunk plan**：拆块是按 chunk 的**局部替换**
+  （`expand_split()` 本来就是替换语义），link 切分结构
+  （8 link × 250 chunk × 5000 块）不动。
+- 不重算证书、不改证明内容；半节点照常走 CI 的证书流水线。
+- 不碰已收官战区（登记表按 part 隔离 + b0 校验）。

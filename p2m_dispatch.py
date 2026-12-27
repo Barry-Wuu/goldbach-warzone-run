@@ -494,6 +494,16 @@ def main():
         log('拆块登记 %d 个 chunk' % len(split))
         for k in sorted(split, key=lambda x: int(x)):
             entry = split[k]
+            # plain 节点自己已经证过了（直证重试成功、或 wrapper 已经收口）
+            # -> 两个半节点不用再派，省掉白跑的 10 块作业。
+            try:
+                _pk = '%s_k%04d' % (GRP, int(k))
+                _ptid = (cur.get(_pk) or {}).get('tid')
+                if _ptid and g('/theorems/%s' % _ptid).get('status') == 'Proved':
+                    log('%s 的 plain 节点已 Proved -> 半节点不再派工' % _pk)
+                    continue
+            except Exception:
+                pass
             for i, h in enumerate(entry.get('halves') or []):
                 htid = h.get('tid')
                 if not htid:

@@ -61,7 +61,7 @@ if not PY_API_KEY:
     raise SystemExit('no P2M_API_KEY (env or credentials.json)')
 os.environ['P2M_API_KEY'] = PY_API_KEY
 sys.path.insert(0, WD)
-from p2m_ci_api import g, post
+from p2m_ci_api import g, post, submit_solution
 
 ZONE = os.environ.get('P2M_ZONE', 'grp04')
 PREP = os.environ.get('P2M_PREP', 'p2m_grp05_prep')
@@ -80,6 +80,19 @@ EXT8_EMIT = 'emit_cover20_tight_ext8.py'
 EXT8_FOK = '190096872000'
 REG = os.path.join(WD, 'split_chunks_%s.json' % ZONE)
 PLAN = os.path.join(WD, PLAN_NAME)
+
+# ---- 编译超时拆块（用户 2026-12-27 授权）--------------------------------
+# 平台对单个 solution 模块的编译有 300 s 硬上限。20 块 chunk 的证明体约
+# 810~880 KB（框架已走共享 Definition，只剩每块独享数据 ~40 KB x 20），
+# 平台负载高的时候编译压线超时 -> 提交被拒收 -> 块一直 Open -> link 收不了口。
+# 拆成两个 10 块半节点后模块约 440 KB，编译时间约减半，稳在上限内。
+# 「一次性通过、未超时的 20 块节点不拆」—— 判据是**平台最新一条提交**
+# 报了编译超时，且节点至今仍不是 Proved。
+TIMEOUT_MARK = 'module compilation timed out'
+# 半节点沿用**和原 chunk 同一个素数池**（ext6 + 共享框架 RSFrame_lib）：
+# 拆块的原因是模块体积，不是覆盖洞，池子不该变窄（变窄会引入新洞）。
+TIMEOUT_SPEC = {'fok': '15425888400', 'emit': 'emit_cover20_tight_ext6.py',
+                'import_fw': 'RSFrame_lib'}
 
 
 def plan_grp_prefix():
@@ -229,20 +242,32 @@ def failed_hole_chunks(max_runs=10):
     return out
 
 
-def register(kn, halves, plan, reg):
-    """把两个半节点写进拆块登记 + plan（plan key 统一零填充）。"""
+def register(kn, halves, plan, reg, spec=None):
+    """把两个半节点写进拆块登记 + plan（plan key 统一零填充）。
+
+    spec=None      -> 覆盖洞场景（ext4 宽池，池子比 ext6 窄）；
+    spec={fok,emit,import_fw} -> 编译超时场景（沿用原 chunk 的 ext6 池，
+    只把块数减半）。池子不该因为拆块而变窄，否则会引入新的覆盖洞。
+    """
     b0 = BASE + (kn - 1) * CHUNK
+    spec = spec or {}
     reg[str(kn)] = {'b0': b0, 'halves': halves}
+    for k in ('fok', 'emit', 'import_fw'):
+        if spec.get(k):
+            reg[str(kn)][k] = spec[k]
     json.dump(reg, open(REG, 'w', encoding='utf-8'), indent=1, sort_keys=True)
     for i, h in enumerate(halves):
         plan['%s_k%04db_h%d' % (GRP, kn, i + 1)] = {
             'tid': h['tid'], 'b0': h['b0'], 'nb': 10,
-            'fok': '5988285455', 'emit': 'emit_cover20_tight_ext4.py',
+            'fok': spec.get('fok') or '5988285455',
+            'emit': spec.get('emit') or 'emit_cover20_tight_ext4.py',
+            'import_fw': spec.get('import_fw') or '',
             # link 用本战区每 link 的 chunk 数（part_11 grp05 = 250；
             # 写死 25 会把半节点挂到错的 link 上，link 归约就接不上）
             'link': 's%02d' % ((kn - 1) // PREPM.NCHUNK + 1), 'name': h['name']}
     json.dump(plan, open(PLAN, 'w', encoding='utf-8'), indent=1, sort_keys=True)
-    push('split_chunks_%s.json' % ZONE, 'chore(%s): 自动拆块 %d（CI 覆盖洞）' % (ZONE, kn))
+    push('split_chunks_%s.json' % ZONE, 'chore(%s): 自动拆块 %d（%s）'
+         % (ZONE, kn, spec.get('why') or 'CI 覆盖洞'))
     push(PLAN_NAME, 'chore(%s): plan 纳入 %d 的半块任务' % (ZONE, kn))
 
 
@@ -352,6 +377,62 @@ def escalate_ext8(key):
     return True
 
 
+def load_json(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def make_halves(key, kn, poll=20, gap=10):
+    """建（或找回）两个 10 块半节点；返回 halves 列表或 None。
+
+    幂等：上一轮可能已经把节点建好了，只是没查到 tid（平台发布/索引有延迟）。
+    poll x gap 是等平台发布 tid 的窗口上限（默认 200 s）。
+    """
+    canon, legacy = half_names(kn)
+    b0 = BASE + (kn - 1) * CHUNK
+    halves = []
+    for i in (0, 1):
+        nm, t = find_tid_any([canon[i], legacy[i]])
+        if t:
+            log(key, '半节点已存在：', nm, '->', t)
+            halves.append({'name': nm, 'tid': t, 'b0': b0 + i * 10, 'nb': 10})
+    if len(halves) == 2:
+        return halves
+    if halves:
+        log(key, '只找到 1 个半节点（%d），先不登记，等另一个发布出来' % len(halves))
+        return None
+
+    log(key, '建两个 10 块半节点')
+    for i, h in enumerate((1, 2)):
+        nm = canon[i]
+        try:
+            r = post('/submit-problem', {'problems': [half_prob(kn, h, nm)]})
+        except Exception as e:
+            log(key, '建 %s 失败: %r' % (nm, repr(e)[:120]))
+            return None
+        jobs = r.get('jobs') or []
+        errs = r.get('errors') or []
+        log('  ', nm, '->', '%d jobs' % len(jobs) if jobs else ('错误: %s' % str(errs)[:140]))
+        time.sleep(3)
+
+    for i, h in enumerate((1, 2)):
+        nm = None
+        t = None
+        for attempt in range(poll):
+            nm, t = find_tid_any([canon[i], legacy[i]])
+            if t:
+                break
+            time.sleep(gap)
+        log('  ', canon[i], '->', t)
+        if not t:
+            return None
+        halves.append({'name': nm, 'tid': t, 'b0': b0 + i * 10, 'nb': 10})
+    return halves
+
+
 def ensure_split(key):
     """给一个出洞的 chunk 建两个半节点；返回是否成功登记。"""
     # 半节点还出洞：先升 ext5，ext5 也不行再升 ext7
@@ -384,47 +465,225 @@ def ensure_split(key):
         log(key, '已经被证过（%s），不需要拆' % st)
         return False
 
-    canon, legacy = half_names(kn)
-    b0 = BASE + (kn - 1) * CHUNK
-    halves = []
-
-    # 幂等：上一轮可能已经建好了节点，只是没查到 tid（平台发布/索引有延迟）。
-    for i in (0, 1):
-        nm, t = find_tid_any([canon[i], legacy[i]])
-        if t:
-            log(key, '半节点已存在：', nm, '->', t)
-            halves.append({'name': nm, 'tid': t, 'b0': b0 + i * 10, 'nb': 10})
-    if len(halves) == 2:
-        register(kn, halves, plan, reg)
-        return True
-    if halves:
-        log(key, '只找到 1 个半节点（%d），先不登记，等另一个发布出来' % len(halves))
+    halves = make_halves(key, kn)
+    if not halves:
         return False
-
-    log(key, '出洞且未证 -> 建两个 10 块半节点')
-    for i, h in enumerate((1, 2)):
-        nm = canon[i]
-        r = post('/submit-problem', {'problems': [half_prob(kn, h, nm)]})
-        jobs = r.get('jobs') or []
-        errs = r.get('errors') or []
-        log('  ', nm, '->', '%d jobs' % len(jobs) if jobs else ('错误: %s' % str(errs)[:140]))
-        time.sleep(3)
-
-    # 等发布，收集 tid（平台发布高峰期可能慢，窗口放到 ~15 分钟）
-    for i, h in enumerate((1, 2)):
-        nm = None
-        t = None
-        for attempt in range(40):
-            nm, t = find_tid_any([canon[i], legacy[i]])
-            if t:
-                break
-            time.sleep(20)
-        log('  ', canon[i], '->', t)
-        if not t:
-            return False
-        halves.append({'name': nm, 'tid': t, 'b0': b0 + i * 10, 'nb': 10})
     register(kn, halves, plan, reg)
     return True
+
+
+def scan_timeout_chunks(pages=8):
+    """{plan_key: {...}} —— 正卡在「模块编译 300s 超时」上的 chunk。
+
+    为什么只能从平台提交流读、不能扫 CI 日志：
+    chunk 作业用 WAIT_SEC=0 + NOWAIT，提交完就退出（runner 立刻放给下一个 chunk），
+    平台的编译裁决要 ~300 s 后才到 —— 那时 job 早就没了，超时根本不会出现在
+    CI 日志里。（'no restorable q for hole' 是本地算出来的，所以 CI 日志里有；
+    编译超时是平台侧裁决，只有平台自己知道。）
+
+    口径：只看**最新一条**提交。
+      * 最新是 PENDING  -> 正在重试，本轮不动（等下轮的裁决）；
+      * 最新是 ACCEPTED -> 节点已 Proved，不拆；
+      * 最新是失败且报编译超时 -> 拆成两个 10 块半节点。
+    """
+    newest = {}
+    for page in range(1, max(1, int(pages)) + 1):
+        path = '/submissions?limit=100' if page == 1 else '/submissions?limit=100&page=%d' % page
+        try:
+            r = g(path)
+        except Exception:
+            break
+        subs = r.get('submissions') or []
+        if not subs:
+            break
+        for s in subs:
+            tid = s.get('theorem_id')
+            if tid and tid not in newest:
+                newest[tid] = s
+    plan = load_json(PLAN)
+    t2k = {}
+    for k, v in (plan or {}).items():
+        if v.get('tid'):
+            t2k.setdefault(v['tid'], k)
+    out = {}
+    for tid, s in newest.items():
+        stt = (s.get('status') or '').upper()
+        if stt not in ('ERROR', 'FAILED', 'REJECTED'):
+            continue
+        msg = (s.get('error_message') or '')
+        if TIMEOUT_MARK not in msg.lower():
+            continue
+        k = t2k.get(tid)
+        if not k or '_h' in k:
+            continue
+        out[k] = {'tid': tid, 'status': stt, 'msg': msg[:140]}
+    return out
+
+
+def ensure_split_timeout(key):
+    """给卡在编译超时上的 chunk 建两个 10 块半节点（并登记）。"""
+    reg = load_json(REG)
+    try:
+        kn = int(key.split('_k')[1].rstrip('b'))
+    except Exception:
+        return False
+    if str(kn) in reg:
+        return False
+    plan = load_json(PLAN)
+    tid = (plan.get(key) or {}).get('tid')
+    if not tid:
+        return False
+    try:
+        st = g('/theorems/%s' % tid).get('status')
+    except Exception:
+        st = None
+    if st == 'Proved':
+        # 重试已经成了（编译超时是平台负载的瞬时现象）—— 不拆。
+        log(key, '超时后已自行证过 -> 不拆')
+        return False
+    halves = make_halves(key, kn)
+    if not halves:
+        return False
+    register(kn, halves, plan, reg, dict(TIMEOUT_SPEC, why='模块编译 300s 超时'))
+    log(key, '已拆成两个 10 块半节点（ext6 池，模块体积减半）')
+    return True
+
+
+def wrapper_solution(plain_tid, halves):
+    """plain 20 块节点的 wrapper 证明：按半块边界 by_cases，调用两个半节点。
+
+    为什么走 wrapper，而不是让 link 的 sketch 直接 import 半节点：
+      * link 的 sketch 已经收了 250 个 import，改它要平台重验整条归约
+        （251 个 import 的编译 ~150 s），还多一个「新旧两套 children 并存」的
+        过渡窗口；
+      * wrapper 只动 chunk 这一个节点，link 的义务口径一个字节都不变。
+    半节点的定理就是 plain 定理按半段切分（hlo/hhi 各自 10 块），
+    所以 by_cases 之后 exact + omega 直接对上。
+    """
+    try:
+        t = g('/theorems/' + plain_tid)
+    except Exception:
+        return None
+    fs = t.get('formal_statement') or ''
+    if 'by sorry' not in fs:
+        return None
+    h1, h2 = halves[0], halves[1]
+    n1 = PREPM.short(h1.get('name') or '')
+    n2 = PREPM.short(h2.get('name') or '')
+    if not n1 or not n2:
+        return None
+    mid = int(h2.get('b0') or 0)
+    proof = ('by\n'
+             '  intro n hn\n'
+             '  rcases Nat.lt_or_ge b %d with h | h\n'
+             '  · exact %s b hb (by omega) (by omega) n hn\n'
+             '  · exact %s b hb (by omega) (by omega) n hn' % (mid, n1, n2))
+    return fs.replace('by sorry', proof)
+
+
+def submit_wrapper_if_ready(key):
+    """两个半节点都证完了 -> 用 wrapper 把 plain 20 块节点证掉。
+
+    plain 节点在 link 的分解树上仍是那个义务节点，把它证掉，link 就少一个
+    未证的孩子 —— 不用动 link 的 sketch。
+    """
+    reg = load_json(REG)
+    try:
+        kn = int(key.split('_k')[1].rstrip('b'))
+    except Exception:
+        return False
+    ent = reg.get(str(kn)) or {}
+    halves = ent.get('halves') or []
+    if len(halves) != 2:
+        return False
+    plan = load_json(PLAN)
+    plain_tid = (plan.get(key) or {}).get('tid')
+    if not plain_tid:
+        return False
+    try:
+        if g('/theorems/%s' % plain_tid).get('status') == 'Proved':
+            return False
+    except Exception:
+        return False
+    for h in halves:
+        try:
+            if g('/theorems/%s' % h.get('tid')).get('status') != 'Proved':
+                return False
+        except Exception:
+            return False
+    # 已经在飞/已接受的，不重复投
+    try:
+        subs = g('/theorems/%s/submissions?limit=10' % plain_tid).get('submissions') or []
+        for s in subs:
+            if (s.get('status') in ('ACCEPTED', 'PENDING', 'SKETCH_ACCEPTED')
+                    and not s.get('deprecated_at')):
+                return False
+    except Exception:
+        pass
+    sol = wrapper_solution(plain_tid, halves)
+    if not sol:
+        return False
+    path = os.path.join(WD, 'p2m_wrapper_%s.lean' % key.replace('/', '_'))
+    try:
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(sol)
+        expl = ('Reduction of the 20-block chunk to its two 10-block halves: the block '
+                'index is split at the half boundary and each branch applies the '
+                'corresponding already-proved half certificate (module size halved, '
+                'so the platform 300s module-compilation limit is respected).')
+        sid, status = submit_solution(plain_tid, path, expl)
+    except Exception as e:
+        log('wrapper 提交失败 %s: %r' % (key, repr(e)[:140]))
+        return False
+    log(key, 'wrapper 已投 plain 节点 tid=%s sid=%s status=%s' % (plain_tid, sid, status))
+    return True
+
+
+def sweep_wrappers(deadline):
+    """登记表里「半节点都证完、plain 节点还没证」的 chunk -> 投 wrapper。
+
+    跟触发源解耦：不管这个 chunk 是因为覆盖洞拆的、还是因为编译超时拆的，
+    半节点证完之后 plain 节点都能用 wrapper 收掉。这样 wrapper 这一步
+    不依赖「当初是为什么拆的」，任何拆块都能走到收口。
+    """
+    reg = load_json(REG)
+    if not reg:
+        return
+    plan = load_json(PLAN)
+    for kn in sorted(reg, key=lambda x: int(x) if str(x).isdigit() else 0):
+        if time.time() > deadline:
+            log('时间预算用尽，剩下的下一轮再处理')
+            break
+        ent = reg.get(kn) or {}
+        if len(ent.get('halves') or []) != 2:
+            continue
+        key = None
+        for pk in plan:
+            m = re.match(r'^%s_k(\d+)[a-z]?$' % re.escape(GRP), pk)
+            if m and int(m.group(1)) == int(kn):
+                key = pk
+                break
+        if not key:
+            continue
+        try:
+            submit_wrapper_if_ready(key)
+        except Exception as e:
+            log('%s wrapper 失败: %r' % (key, repr(e)[:140]))
+
+
+def run_timeout_split(deadline):
+    """编译超时 -> 拆半；半节点证完 -> 用 wrapper 收掉 plain 节点。"""
+    hits = scan_timeout_chunks()
+    log('卡在编译超时的 chunk: %s' % (sorted(hits) or '无'))
+    for key in sorted(hits):
+        if time.time() > deadline:
+            log('时间预算用尽，剩下的下一轮再处理')
+            break
+        try:
+            ensure_split_timeout(key)
+        except Exception as e:
+            log('%s 处理失败: %r' % (key, repr(e)[:140]))
+    sweep_wrappers(deadline)
 
 
 def main():
@@ -445,6 +704,12 @@ def main():
                 ensure_split(key)
         except Exception as e:
             log('轮询出错: %r' % (e,))
+        # 编译超时的 chunk -> 拆成两个 10 块半节点（用户 2026-12-27 授权）。
+        # 「一次性通过、未超时的 20 块节点不拆」由 scan_timeout_chunks 的口径保证。
+        try:
+            run_timeout_split(deadline)
+        except Exception as e:
+            log('超时拆块出错: %r' % (e,))
         if not a.loop:
             return 0
         time.sleep(a.loop)
