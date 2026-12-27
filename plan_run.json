@@ -1,19 +1,4 @@
 {
- "matrix": [
-  {
-   "key": "grp12_k1994b_h1",
-   "tid": "6d65bd29-d026-53bf-b16e-870daff611b5",
-   "b0": 60479860,
-   "nb": 10,
-   "fok": "15425888400",
-   "emit": "emit_cover20_tight_ext6.py",
-   "import_fw": "RSFrame_lib"
-  }
- ],
- "plan": {
-  "grp12_k1994b_h1": {
-   "tid": "6d65bd29-d026-53bf-b16e-870daff611b5",
-   "b0": 60479860
-  }
- }
+ "matrix": [],
+ "plan": {}
 }
