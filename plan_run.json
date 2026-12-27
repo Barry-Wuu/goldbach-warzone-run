@@ -1,16 +1,32 @@
 {
  "matrix": [
   {
-   "key": "grp13_k1671",
-   "tid": "a49cfc80-c6f8-5f9e-a297-74f4065367d2",
+   "key": "grp13_k1671b_h1",
+   "tid": "8dd9036b-2d6c-59fa-85d6-4f0053cf3a28",
    "b0": 60513400,
-   "prio": 0
+   "nb": 10,
+   "fok": "15425888400",
+   "emit": "emit_cover20_tight_ext6.py",
+   "import_fw": "RSFrame_lib"
+  },
+  {
+   "key": "grp13_k1671b_h2",
+   "tid": "2f5b9467-05f2-515b-a120-2d242cd9b5c0",
+   "b0": 60513410,
+   "nb": 10,
+   "fok": "15425888400",
+   "emit": "emit_cover20_tight_ext6.py",
+   "import_fw": "RSFrame_lib"
   }
  ],
  "plan": {
-  "grp13_k1671": {
-   "tid": "a49cfc80-c6f8-5f9e-a297-74f4065367d2",
+  "grp13_k1671b_h1": {
+   "tid": "8dd9036b-2d6c-59fa-85d6-4f0053cf3a28",
    "b0": 60513400
+  },
+  "grp13_k1671b_h2": {
+   "tid": "2f5b9467-05f2-515b-a120-2d242cd9b5c0",
+   "b0": 60513410
   }
  }
 }
