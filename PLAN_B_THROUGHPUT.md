@@ -357,3 +357,32 @@ wrapper 只动 chunk 这一个节点，代价是一次几乎瞬时的提交。
   （8 link × 250 chunk × 5000 块）不动。
 - 不重算证书、不改证明内容；半节点照常走 CI 的证书流水线。
 - 不碰已收官战区（登记表按 part 隔离 + b0 校验）。
+
+### 12.6 实测记录（2026-12-27，grp12 k2000 实跑）
+
+在 part_11 grp12 的真实节点上跑完整条链路（不是模拟）：
+
+| 时间(UTC) | 事件 | 证据 |
+|---|---|---|
+| 04:05:26 | 拆块：建两个 10 块半节点 | h1 tid `694dfa26…`、h2 tid `f34db125…`（平台发布 ~20 s） |
+| 04:05:56 | 登记表 + plan 推上仓库 | `split_chunks_grp12p11.json`、`chunk_plan_grp12_p11.json` |
+| 04:17 | CI 派工两个半节点并跑完 | 作业 `chunk (grp12_k2000b_h1, …, 60479980, 10, 15425888400, emit_cover20_tight_ext6.py)` |
+| — | **模块体积腰斩** | h1 **426,221 B (416.2 KB)**、h2 **439,074 B (428.8 KB)**（20 块原本 810~880 KB） |
+| — | 证书计算腰斩 | h1 46 s、h2 26 s（20 块 55 s） |
+| 04:21 | 两个半节点 **Proved** | 提交后约 4 min（平台负载低时比 20 块更快） |
+| 04:26:29 | CI 自动投 wrapper → **CE** | `Unknown identifier GoldbachSieve.survivors` + `Unknown identifier Finset.Icc` |
+| 04:29:18 | 补 import 后重投 → **WA** | `Unknown identifier solution`（顶层定理名不对） |
+| 04:32:26 | 修好后重投 → **ACCEPTED** | plain 节点 `grp12_k2000` → **Proved** |
+
+两条平台侧硬约定（都是踩出来的）：
+
+1. **平台的 `formal_statement` 只有题面、没有 import 头**。solution 文件必须自己写
+   `import Mathlib` + `import Definitions.Def_GoldbachSieve`（`Finset.Icc` /
+   `Membership.mem` / `Nat.lt_or_ge` / `GoldbachSieve.survivors` 靠这两个）。
+2. **solution 文件的顶层定理必须叫 `solution`**（既有 chunk 产物
+   `emit_cover20_tight_ext*.py` 就是这么写的），不能沿用题面里的全名，
+   也不能包在 `namespace Richstein2001` 里 —— 否则判 WA。
+
+结论：拆半 + wrapper 这条路是通的，而且**不碰 link 的 sketch**：
+plain 节点在 link 的分解树上原封不动地变成 Proved（实测 `grp12_k2000` 在 s08 的
+children 里状态为 Proved），link 的义务口径没有变化。
