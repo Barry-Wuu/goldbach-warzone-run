@@ -591,7 +591,21 @@ def wrapper_solution(plain_tid, halves):
              '  rcases Nat.lt_or_ge b %d with h | h\n'
              '  · exact %s b hb (by omega) (by omega) n hn\n'
              '  · exact %s b hb (by omega) (by omega) n hn' % (mid, n1, n2))
-    return fs.replace('by sorry', proof)
+    # 平台的 formal_statement **只有定理、没有 import 头**（那是给用户看的
+    # 题面），所以 wrapper 必须自己补齐 import：
+    #   Mathlib                       -> Finset.Icc / Membership.mem / Nat.lt_or_ge
+    #   Definitions.Def_GoldbachSieve -> GoldbachSieve.survivors
+    #   两个半节点的 Theorems 模块      -> 被 exact 调用的那两个定理
+    # 2026-12-27 实测：漏掉前两个 import 会 CE
+    #   'Unknown identifier GoldbachSieve.survivors' +
+    #   'Unknown identifier Finset.Icc'。
+    imports = ['import Mathlib', 'import Definitions.Def_GoldbachSieve']
+    for h in (h1, h2):
+        nm = (h.get('name') or '').replace('.', '_')
+        if not nm:
+            return None
+        imports.append('import Theorems.Thm_' + nm)
+    return chr(10).join(imports) + chr(10) + fs.replace('by sorry', proof)
 
 
 def submit_wrapper_if_ready(key):
@@ -636,6 +650,17 @@ def submit_wrapper_if_ready(key):
     sol = wrapper_solution(plain_tid, halves)
     if not sol:
         return False
+    # 内容指纹写进 explanation：同一份内容 CE 过就别再投（平台不是调试器）。
+    import hashlib
+    sha = hashlib.sha256(sol.encode('utf-8')).hexdigest()[:8]
+    try:
+        subs = g('/theorems/%s/submissions?limit=10' % plain_tid).get('submissions') or []
+        for s in subs:
+            if s.get('status') == 'CE' and ('[sha256:%s]' % sha) in (s.get('explanation') or ''):
+                log('%s 的 wrapper 内容没变（sha %s）且上次已 CE -> 不重投' % (key, sha))
+                return False
+    except Exception:
+        pass
     path = os.path.join(WD, 'p2m_wrapper_%s.lean' % key.replace('/', '_'))
     try:
         with open(path, 'w', encoding='utf-8') as f:
@@ -643,7 +668,8 @@ def submit_wrapper_if_ready(key):
         expl = ('Reduction of the 20-block chunk to its two 10-block halves: the block '
                 'index is split at the half boundary and each branch applies the '
                 'corresponding already-proved half certificate (module size halved, '
-                'so the platform 300s module-compilation limit is respected).')
+                'so the platform 300s module-compilation limit is respected). '
+                '[sha256:%s]' % sha)
         sid, status = submit_solution(plain_tid, path, expl)
     except Exception as e:
         log('wrapper 提交失败 %s: %r' % (key, repr(e)[:140]))
