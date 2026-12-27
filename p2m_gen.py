@@ -329,12 +329,17 @@ def _make_cert_core(q, verify=True, fac=None):
     items = sorted(fac.items(), key=lambda kv: -kv[0])   # 素因子降序
     nitems = len(items)
 
-    powers = []
+    # 每个素因子的 (p, 幂表, 指数遍历区间) 预先打包好：
+    # DFS 是全流程最热的函数（每块 ~200 万次调用），原来在每次调用里
+    # 反复做 len(pw) + range(...) + items[idx][0] 三次索引/构造，
+    # 预计算后每次调用只剩一次 plan[idx] 索引。
+    plan = []
     for p, e in items:
         pw = [1] * (e + 1)
         for k in range(1, e + 1):
             pw[k] = pw[k - 1] * p
-        powers.append(pw)
+        plan.append((p, pw, range(e, -1, -1)))
+    nplan = len(plan)
 
     cands = []           # 全部 F > lo_F 的因子组合（F <= n 自然封顶）
     cap = cands.append
@@ -342,14 +347,13 @@ def _make_cert_core(q, verify=True, fac=None):
         if cur > lo_F:
             # nz 只含 e>0 的项；copy() 比「带过滤的 list 推导式」快得多
             cap((cur, nz.copy()))
-        if idx >= nitems or used >= nps_limit:
+        if idx >= nplan or used >= nps_limit:
             return
-        pw = powers[idx]
-        p = items[idx][0]
-        for fe in range(len(pw) - 1, -1, -1):
+        p, pw, fes = plan[idx]
+        for fe in fes:
             v = cur * pw[fe]
-            if v > n:
-                continue
+            # v 一定是 n 的因子（cur 的素因子与 p 不交，fe <= e），故 v <= n
+            # 恒成立 —— 老代码里的 "if v > n: continue" 是死分支，去掉。
             nu = used + (1 if fe else 0)
             if nu > nps_limit:
                 continue
