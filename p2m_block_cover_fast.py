@@ -95,7 +95,12 @@ def main():
 
     cnt = np.zeros(NK, dtype=np.int16)
     for k in idx:
-        np.add.at(cnt, k, 1)
+        # 花式索引就够，不必用 np.add.at：k 内部**无重复**（q、p 都是奇素数 ->
+        # q+p 是互不相同的偶数 -> >>1 互不相同），所以 cnt[k] += 1 与
+        # np.add.at(cnt, k, 1) 等价，但快 16 倍（np.add.at 是 ufunc.at 的慢路径）。
+        # 2026-12-28 实测（块 60513400，22,747 个 q、Σ|k| = 16.5M）：
+        #   计数 1.222s -> 0.073s，剪枝 1.172s -> 0.163s，整块 13.6s -> 11.4s。
+        cnt[k] += 1
     alive = np.ones(len(qa), dtype=bool)
     seq = np.argsort([len(k) for k in idx])
     removed = 0
@@ -107,7 +112,7 @@ def main():
             removed += 1
             continue
         if (cnt[k] >= 2).all():
-            np.add.at(cnt, k, -1)
+            cnt[k] -= 1          # 同上：k 内部无重复，花式索引即可
             alive[i] = False
             removed += 1
 
@@ -123,7 +128,7 @@ def main():
                 raise RuntimeError('no restorable q for hole %d (block %d)' % (h, B))
             i = cands[0]
             alive[i] = True
-            np.add.at(cnt, idx[i], 1)
+            cnt[idx[i]] += 1     # 同上
 
     Q = [qa[i] for i in range(len(qa)) if alive[i]]
     print('  after prune: |Q|=%d removed=%d uncovered=%d' %

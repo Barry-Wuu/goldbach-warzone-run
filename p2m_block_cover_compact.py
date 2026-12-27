@@ -71,7 +71,7 @@ def main():
 
     cnt = np.zeros(NK, dtype=np.int16)
     for k in idx:
-        np.add.at(cnt, k, 1)
+        cnt[k] += 1          # k 内部无重复，花式索引等价且快 16 倍（见 cover_fast 版注释）
     alive = np.ones(len(qa), dtype=bool)
     seq = np.argsort([len(k) for k in idx])
     removed = 0
@@ -83,7 +83,7 @@ def main():
             removed += 1
             continue
         if (cnt[k] >= 2).all():
-            np.add.at(cnt, k, -1)
+            cnt[k] -= 1
             alive[i] = False
             removed += 1
 
@@ -99,7 +99,7 @@ def main():
                 raise RuntimeError('no restorable q for hole %d (block %d)' % (h, B))
             i = cands[0]
             alive[i] = True
-            np.add.at(cnt, idx[i], 1)
+            cnt[idx[i]] += 1
 
     Q = [qa[i] for i in range(len(qa)) if alive[i]]
     print('  after prune: |Q|=%d removed=%d uncovered=%d' %
