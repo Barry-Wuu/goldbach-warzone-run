@@ -8424,8 +8424,7 @@
   "emit": "emit_cover20_tight_ext6.py",
   "fok": "15425888400",
   "import_fw": "RSFrame_lib",
-  "link": "s06",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp20_k1432b_h1",
+  "link": "",
   "nb": 10,
   "tid": "ebf79f2b-019b-5c62-8978-363c99cb2f2e"
  },
@@ -8434,8 +8433,7 @@
   "emit": "emit_cover20_tight_ext6.py",
   "fok": "15425888400",
   "import_fw": "RSFrame_lib",
-  "link": "s06",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp20_k1432b_h2",
+  "link": "",
   "nb": 10,
   "tid": "0973ed61-4863-50d2-a606-684d7da076b5"
  },
@@ -8529,8 +8527,7 @@
   "emit": "emit_cover20_tight_ext6.py",
   "fok": "15425888400",
   "import_fw": "RSFrame_lib",
-  "link": "s06",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp20_k1449b_h1",
+  "link": "",
   "nb": 10,
   "tid": "842a9b69-2c74-51d4-9839-ebb136910f05"
  },
@@ -8539,8 +8536,7 @@
   "emit": "emit_cover20_tight_ext6.py",
   "fok": "15425888400",
   "import_fw": "RSFrame_lib",
-  "link": "s06",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp20_k1449b_h2",
+  "link": "",
   "nb": 10,
   "tid": "2be23b91-cd14-5eb5-b4e8-e482a71dc375"
  },
@@ -9059,8 +9055,7 @@
   "emit": "emit_cover20_tight_ext6.py",
   "fok": "15425888400",
   "import_fw": "RSFrame_lib",
-  "link": "s07",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp20_k1547b_h1",
+  "link": "",
   "nb": 10,
   "tid": "2e88b0e3-e354-5eec-9950-226c353749b1"
  },
@@ -9069,8 +9064,7 @@
   "emit": "emit_cover20_tight_ext6.py",
   "fok": "15425888400",
   "import_fw": "RSFrame_lib",
-  "link": "s07",
-  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp20_k1547b_h2",
+  "link": "",
   "nb": 10,
   "tid": "b6046146-d288-52bd-bdb7-f5d4852733e0"
  },
