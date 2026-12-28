@@ -385,11 +385,11 @@ def load_json(path):
         return {}
 
 
-def make_halves(key, kn, poll=20, gap=10):
+def make_halves(key, kn, poll=30, gap=6):
     """建（或找回）两个 10 块半节点；返回 halves 列表或 None。
 
     幂等：上一轮可能已经把节点建好了，只是没查到 tid（平台发布/索引有延迟）。
-    poll x gap 是等平台发布 tid 的窗口上限（默认 200 s）。
+    poll x gap 是等平台发布 tid 的窗口上限（默认 180 s）。
     """
     canon, legacy = half_names(kn)
     b0 = BASE + (kn - 1) * CHUNK
@@ -406,6 +406,7 @@ def make_halves(key, kn, poll=20, gap=10):
         return None
 
     log(key, '建两个 10 块半节点')
+    jids = [None, None]
     for i, h in enumerate((1, 2)):
         nm = canon[i]
         try:
@@ -416,21 +417,47 @@ def make_halves(key, kn, poll=20, gap=10):
         jobs = r.get('jobs') or []
         errs = r.get('errors') or []
         log('  ', nm, '->', '%d jobs' % len(jobs) if jobs else ('错误: %s' % str(errs)[:140]))
-        time.sleep(3)
+        if jobs:
+            jids[i] = jobs[0].get('job_id')
+        time.sleep(2)
 
-    for i, h in enumerate((1, 2)):
-        nm = None
-        t = None
-        for attempt in range(poll):
-            nm, t = find_tid_any([canon[i], legacy[i]])
-            if t:
-                break
-            time.sleep(gap)
-        log('  ', canon[i], '->', t)
-        if not t:
-            return None
-        halves.append({'name': nm, 'tid': t, 'b0': b0 + i * 10, 'nb': 10})
-    return halves
+    # 2026-12-28 提速：原来建完节点后**按名字搜** tid —— 要等平台的检索索引，
+    # 实测每个半节点 ~27~39 s，两个半节点还串行轮询 -> 整块拆一次 ~50 s，
+    # 300 s 的子预算一轮只拆得动 6 个（而一轮能扫出 48 个卡在编译超时的 chunk）。
+    # 改成用 submit-problem 返回的 job_id 直接轮询 /publish-jobs/<job_id>：
+    # 发布完成就带 theorem_id，不用等检索索引；两个半节点**并行**轮询。
+    # 按名字搜只留作兜底（节点已存在 / 发布失败 / 没有 job_id）。
+    got = [None, None]
+    for attempt in range(poll):
+        for i in (0, 1):
+            if got[i]:
+                continue
+            jid = jids[i]
+            fallback = not jid
+            if jid:
+                st = g('/publish-jobs/' + jid) or {}
+                s = st.get('status')
+                if s == 'PUBLISHED':
+                    tid = st.get('theorem_id')
+                    if tid:
+                        got[i] = {'name': canon[i], 'tid': tid, 'b0': b0 + i * 10, 'nb': 10}
+                        continue
+                    fallback = True
+                elif s in ('FAILED', 'ERROR'):
+                    log('  ', canon[i], '发布失败:', str(st.get('error_message') or '')[:120])
+                    fallback = True
+            if fallback:
+                nm, t = find_tid_any([canon[i], legacy[i]])
+                if t:
+                    got[i] = {'name': nm, 'tid': t, 'b0': b0 + i * 10, 'nb': 10}
+        if got[0] and got[1]:
+            break
+        time.sleep(gap)
+    for i in (0, 1):
+        log('  ', canon[i], '->', (got[i] or {}).get('tid'))
+    if not (got[0] and got[1]):
+        return None
+    return [got[0], got[1]]
 
 
 def ensure_split(key):
@@ -472,7 +499,7 @@ def ensure_split(key):
     return True
 
 
-def scan_timeout_chunks(pages=8):
+def scan_timeout_chunks(pages=None):
     """{plan_key: {...}} —— 正卡在「模块编译 300s 超时」上的 chunk。
 
     为什么只能从平台提交流读、不能扫 CI 日志：
@@ -493,6 +520,12 @@ def scan_timeout_chunks(pages=8):
     恰好在这 2 min 之外采样就永远看不到这次超时。所以按「窗口内出现过
     超时」来认，但用「当前没有在飞」来排除正在重试的块。
     """
+    # 2026-12-28：扫描页数可配（env P2M_TIMEOUT_SCAN_PAGES）。
+    # 默认 8 页 = 800 条提交，按当前舰队速率只覆盖 ~40-60 min。
+    # 卡在编译超时上的 chunk 不会再被派工（派工跳过已登记拆块的 chunk），
+    # 它们的那条超时提交会随时间滑出窗口 -> 永远扫不到、永远不拆。
+    # grp18 用 40 页（~4000 条，3-4 h）。
+    pages = int(pages or os.environ.get('P2M_TIMEOUT_SCAN_PAGES', '8'))
     newest = {}
     timeouts = {}
     for page in range(1, max(1, int(pages)) + 1):
@@ -719,7 +752,17 @@ def sweep_wrappers(deadline):
 
 
 def run_timeout_split(deadline):
-    """编译超时 -> 拆半；半节点证完 -> 用 wrapper 收掉 plain 节点。"""
+    """编译超时 -> 拆半；半节点证完 -> 用 wrapper 收掉 plain 节点。
+
+    2026-12-28 改：**先收口、再拆半**，而且收口有**独立的小预算**。
+    原来顺序是「先拆半、再收口」：拆半每块 ~50 s，300 s 的子预算几乎全被拆半吃掉，
+    等 sweep_wrappers(deadline) 进来时预算已尽 -> 一轮一个 wrapper 都没投
+    （实测 grp18 k0734 / k0768 的两个半节点都已 Proved，plain 节点还挂着 ERROR，
+    link 因此收不了口）。收口是「半节点 -> plain」的最后一步、优先级最高，
+    所以放最前面，并给它自己的预算（默认 120 s）。
+    """
+    wrap_budget = int(os.environ.get('P2M_WRAPPER_BUDGET', '120'))
+    sweep_wrappers(time.time() + wrap_budget)
     hits = scan_timeout_chunks()
     log('卡在编译超时的 chunk: %s' % (sorted(hits) or '无'))
     for key in sorted(hits):
@@ -730,7 +773,6 @@ def run_timeout_split(deadline):
             ensure_split_timeout(key)
         except Exception as e:
             log('%s 处理失败: %r' % (key, repr(e)[:140]))
-    sweep_wrappers(deadline)
 
 
 def main():
