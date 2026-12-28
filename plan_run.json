@@ -1,98 +1,26 @@
 {
  "matrix": [
   {
-   "key": "grp18_k1325",
-   "tid": "eda3f51d-1003-5619-a87b-58505b17d9db",
-   "b0": 60706480,
+   "key": "grp18_k1943",
+   "tid": "9ea48c1f-8a92-596a-96e4-1f3a8f4d2662",
+   "b0": 60718840,
    "prio": 0
   },
   {
-   "key": "grp18_k1539",
-   "tid": "5b1c6fb6-8393-5826-a154-a79be80bf897",
-   "b0": 60710760,
+   "key": "grp18_k1969",
+   "tid": "e41d6b83-a684-5dce-9fff-e8c2961d60cc",
+   "b0": 60719360,
    "prio": 0
-  },
-  {
-   "key": "grp18_k1557",
-   "tid": "b1519294-2c7c-596b-a854-8d854a0860ae",
-   "b0": 60711120,
-   "prio": 0
-  },
-  {
-   "key": "grp18_k1703",
-   "tid": "fea1e37b-2796-5adc-ac66-2caf082abbf9",
-   "b0": 60714040,
-   "prio": 0
-  },
-  {
-   "key": "grp18_k1405b_h1",
-   "tid": "56b077bf-a174-5e99-a276-9d9a09f74a5f",
-   "b0": 60708080,
-   "nb": 10,
-   "fok": "15425888400",
-   "emit": "emit_cover20_tight_ext6.py",
-   "import_fw": "RSFrame_lib"
-  },
-  {
-   "key": "grp18_k1405b_h2",
-   "tid": "57e55601-65e0-5d61-b7da-f3702b62b25b",
-   "b0": 60708090,
-   "nb": 10,
-   "fok": "15425888400",
-   "emit": "emit_cover20_tight_ext6.py",
-   "import_fw": "RSFrame_lib"
-  },
-  {
-   "key": "grp18_k1458b_h1",
-   "tid": "a13ae538-8cb7-5f5e-b997-762e243155e3",
-   "b0": 60709140,
-   "nb": 10,
-   "fok": "15425888400",
-   "emit": "emit_cover20_tight_ext6.py",
-   "import_fw": "RSFrame_lib"
-  },
-  {
-   "key": "grp18_k1458b_h2",
-   "tid": "0a6a62f9-cca3-57c5-9532-c31a5077623b",
-   "b0": 60709150,
-   "nb": 10,
-   "fok": "15425888400",
-   "emit": "emit_cover20_tight_ext6.py",
-   "import_fw": "RSFrame_lib"
   }
  ],
  "plan": {
-  "grp18_k1325": {
-   "tid": "eda3f51d-1003-5619-a87b-58505b17d9db",
-   "b0": 60706480
+  "grp18_k1943": {
+   "tid": "9ea48c1f-8a92-596a-96e4-1f3a8f4d2662",
+   "b0": 60718840
   },
-  "grp18_k1539": {
-   "tid": "5b1c6fb6-8393-5826-a154-a79be80bf897",
-   "b0": 60710760
-  },
-  "grp18_k1557": {
-   "tid": "b1519294-2c7c-596b-a854-8d854a0860ae",
-   "b0": 60711120
-  },
-  "grp18_k1703": {
-   "tid": "fea1e37b-2796-5adc-ac66-2caf082abbf9",
-   "b0": 60714040
-  },
-  "grp18_k1405b_h1": {
-   "tid": "56b077bf-a174-5e99-a276-9d9a09f74a5f",
-   "b0": 60708080
-  },
-  "grp18_k1405b_h2": {
-   "tid": "57e55601-65e0-5d61-b7da-f3702b62b25b",
-   "b0": 60708090
-  },
-  "grp18_k1458b_h1": {
-   "tid": "a13ae538-8cb7-5f5e-b997-762e243155e3",
-   "b0": 60709140
-  },
-  "grp18_k1458b_h2": {
-   "tid": "0a6a62f9-cca3-57c5-9532-c31a5077623b",
-   "b0": 60709150
+  "grp18_k1969": {
+   "tid": "e41d6b83-a684-5dce-9fff-e8c2961d60cc",
+   "b0": 60719360
   }
  }
 }
