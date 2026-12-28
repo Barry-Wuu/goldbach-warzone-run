@@ -525,7 +525,7 @@ def scan_timeout_chunks(pages=None):
     # 卡在编译超时上的 chunk 不会再被派工（派工跳过已登记拆块的 chunk），
     # 它们的那条超时提交会随时间滑出窗口 -> 永远扫不到、永远不拆。
     # grp18 用 40 页（~4000 条，3-4 h）。
-    pages = int(pages or os.environ.get('P2M_TIMEOUT_SCAN_PAGES', '8'))
+    pages = int(pages or os.environ.get('P2M_TIMEOUT_SCAN_PAGES', '40'))
     newest = {}
     timeouts = {}
     for page in range(1, max(1, int(pages)) + 1):
