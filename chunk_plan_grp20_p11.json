@@ -2434,6 +2434,26 @@
   "link": "s02",
   "tid": "ad51c029-6628-5421-9aa7-3369c0f061c7"
  },
+ "grp20_k0443b_h1": {
+  "b0": 60768840,
+  "emit": "emit_cover20_tight_ext6.py",
+  "fok": "15425888400",
+  "import_fw": "RSFrame_lib",
+  "link": "s02",
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp20_k0443b_h1",
+  "nb": 10,
+  "tid": "a2d899d1-ffe5-5875-a8a9-27f71d135243"
+ },
+ "grp20_k0443b_h2": {
+  "b0": 60768850,
+  "emit": "emit_cover20_tight_ext6.py",
+  "fok": "15425888400",
+  "import_fw": "RSFrame_lib",
+  "link": "s02",
+  "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp20_k0443b_h2",
+  "nb": 10,
+  "tid": "d9a67545-73d9-5b5c-aa33-bf9439ca0ddd"
+ },
  "grp20_k0444": {
   "b0": 60768860,
   "link": "s02",
