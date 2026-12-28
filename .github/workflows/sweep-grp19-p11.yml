@@ -102,6 +102,7 @@ jobs:
           fi
           P2M_AUTOSPLIT_WD="$GITHUB_WORKSPACE" P2M_ZONE=grp19p11 \
             P2M_PREP=p2m_grp05_prep P2M_PLAN_NAME=chunk_plan_grp19_p11.json \
+            P2M_TIMEOUT_SCAN_PAGES=40 \
             python p2m_auto_split.py || true
 
       - name: Parent reduction
