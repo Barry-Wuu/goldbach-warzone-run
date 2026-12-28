@@ -1,0 +1,22 @@
+{
+ "614": {
+  "b0": 60732260,
+  "emit": "emit_cover20_tight_ext6.py",
+  "fok": "15425888400",
+  "halves": [
+   {
+    "b0": 60732260,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp19_k0614b_h1",
+    "nb": 10,
+    "tid": "c844143c-88ae-56b2-bdcf-f416d1aea039"
+   },
+   {
+    "b0": 60732270,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp19_k0614b_h2",
+    "nb": 10,
+    "tid": "0cc23c2f-7e19-5b3b-99c6-2de04b844525"
+   }
+  ],
+  "import_fw": "RSFrame_lib"
+ }
+}
