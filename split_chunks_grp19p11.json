@@ -178,5 +178,25 @@
    }
   ],
   "import_fw": "RSFrame_lib"
+ },
+ "981": {
+  "b0": 60739600,
+  "emit": "emit_cover20_tight_ext6.py",
+  "fok": "15425888400",
+  "halves": [
+   {
+    "b0": 60739600,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp19_k0981b_h1",
+    "nb": 10,
+    "tid": "494dd30c-3c88-581b-b40a-1fc6c3cb2dac"
+   },
+   {
+    "b0": 60739610,
+    "name": "Richstein2001.segmented_sieve_block_witnesses_chunk_1_range_2_lower_part_11_grp19_k0981b_h2",
+    "nb": 10,
+    "tid": "e596678e-a51d-592b-828e-528afa4426ee"
+   }
+  ],
+  "import_fw": "RSFrame_lib"
  }
 }
